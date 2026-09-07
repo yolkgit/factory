@@ -25,7 +25,7 @@ let headerNav = () => '';
 let headerCss = '';
 function setHeader(fn, css) { headerNav = fn; headerCss = css || ''; }
 
-const UPDATED = '2026년 9월 3일';
+const UPDATED = '2026년 9월 7일';
 
 // 운영자 블로그(blog.naver.com/soritok)에 연재하는 사용 가이드.
 // 발행된 글만 넣는다 — 네이버 예약 발행 글은 발행 시점에 logNo가 정해지므로 미리 알 수 없다.
@@ -35,6 +35,8 @@ const BLOG_POSTS = [
   { n: '1편', t: '산업분류코드 조회, 물건 이름만 알면 3초 만에 찾는 법 (KSIC 11차)', id: '224399369127' },
   { n: '3편', t: '업종코드와 산업분류코드, 같은 건 줄 알았는데 아니었습니다', id: '224382061367' },
   { n: '4편', t: '산업분류코드 11차 개정, 137개가 바뀌었습니다 (변환하는 법)', id: '224399368443' },
+  { n: '7편', t: '우리 업종 산재보험료율 몇 %? 2026년 요율 확인하는 법', id: '224399369729' },
+  { n: '6편', t: '직업코드 조회, 근데 왜 두 가지인가요? (KSCO vs KECO 정리)', id: '224399370227' },
 ];
 
 function shell(title, desc, url, body) {
