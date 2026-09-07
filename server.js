@@ -306,27 +306,27 @@ app.get('/sitemap.xml', (req, res) => {
   xml += `  <url><loc>${base}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
   // 국세청 업종코드
   xml += `  <url><loc>${base}/upjong</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of upjongpage.SITEMAP_CODES()) {
+  for (const code of upjongpage.CODES_ALL()) {
     xml += `  <url><loc>${base}/upjong/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
   }
   for (const p of ['about', 'privacy', 'terms']) {
     xml += `  <url><loc>${base}/${p}</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>\n`;
   }
-  // 아래 세 섹션은 CODES_ALL이 아니라 SITEMAP_CODES를 쓴다.
-  // 전량(6,294개)을 제출했더니 구글이 223개만 색인하고 4,494개를 "크롤링됨/발견됨 - 색인 안 됨"으로
-  // 처리했다. 목록만 있는 얇은 페이지가 절반이라 사이트 전체 평가가 내려간 것으로 보고
-  // 내용이 있는 페이지만 제출한다. 페이지 자체는 지우지 않으며 링크로 그대로 접근된다.
-  for (const code of codepage.SITEMAP_CODES()) {
+  // 전 페이지를 제출한다. 한때 본문 길이 600자 기준으로 걸러봤으나 근거가 없었다 —
+  // 구글이 실제로 색인한 페이지를 확인해보니 /job/2711은 200자, /job/8413은 221자였다.
+  // 즉 "얇아서 색인이 안 된다"는 가정이 틀렸고, 그 기준으로 거르면 이미 색인된 페이지를
+  // 사이트맵에서 빼버리게 된다(표본 6개 중 5개가 그랬다). 색인 안 되는 원인은 다른 데 있다.
+  for (const code of codepage.CODES_ALL()) {
     xml += `  <url><loc>${base}/code/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
   }
   // 직업분류(KSCO)
   xml += `  <url><loc>${base}/job</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of jobpage.SITEMAP_CODES()) {
+  for (const code of jobpage.CODES_ALL()) {
     xml += `  <url><loc>${base}/job/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
   }
   // 고용직업분류(KECO)
   xml += `  <url><loc>${base}/keco</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of kecopage.SITEMAP_CODES()) {
+  for (const code of kecopage.CODES_ALL()) {
     xml += `  <url><loc>${base}/keco/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
   }
   xml += `</urlset>\n`;
