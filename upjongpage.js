@@ -169,6 +169,7 @@ function renderUpjongPage(code, siteUrl) {
   return `<!DOCTYPE html>
 <html lang="ko"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(metaDesc)}" />
 <link rel="canonical" href="${url}" /><link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -208,6 +209,7 @@ function renderUpjongIndex(siteUrl) {
   return `<!DOCTYPE html>
 <html lang="ko"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <title>국세청 업종코드 조회 | 업종별 단순경비율·기준경비율</title>
 <meta name="description" content="국세청 업종코드 ${total.toLocaleString()}개를 조회하세요. 업종코드별 단순경비율·기준경비율(2025년 귀속)과 연계 산업분류코드(KSIC)를 함께 확인할 수 있습니다. 종합소득세 신고 참고용." />
 <link rel="canonical" href="${siteUrl}/upjong" /><link rel="icon" type="image/svg+xml" href="/favicon.svg" />

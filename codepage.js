@@ -364,6 +364,7 @@ function renderCodePage(code, siteUrl) {
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(metaDesc)}" />

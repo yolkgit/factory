@@ -179,6 +179,7 @@ function renderKecoPage(code, siteUrl) {
   return `<!DOCTYPE html>
 <html lang="ko"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(metaDesc)}" />
 <link rel="canonical" href="${url}" /><link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -211,6 +212,7 @@ function renderKecoIndex(siteUrl) {
   return `<!DOCTYPE html>
 <html lang="ko"><head>
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <title>고용직업분류 조회 | 한국고용직업분류 KECO 전체 목록</title>
 <meta name="description" content="한국고용직업분류(KECO) 코드를 조회하세요. 대분류 10개부터 세분류 ${leaves}개까지 직업코드를 제공합니다. 워크넷·고용정보 통계 기준." />
 <link rel="canonical" href="${siteUrl}/keco" /><link rel="icon" type="image/svg+xml" href="/favicon.svg" />

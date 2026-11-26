@@ -192,6 +192,7 @@ function renderJobPage(code, siteUrl) {
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(metaDesc)}" />
@@ -263,6 +264,7 @@ function renderJobIndex(siteUrl) {
 <html lang="ko">
 <head>
 <meta charset="utf-8" />
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6173583985814201" crossorigin="anonymous"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>직업분류코드 조회 | 한국표준직업분류 KSCO 8차 전체 목록</title>
 <meta name="description" content="한국표준직업분류(KSCO) 8차 직업분류코드를 조회하세요. 대분류 10개부터 세세분류 ${leaves}개까지 직무 개요·직업 예시·색인어를 코드별로 제공합니다." />
