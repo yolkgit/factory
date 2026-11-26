@@ -28,6 +28,77 @@ npm install
 npm start        # http://localhost:3000
 ```
 
+## 여러 컴퓨터에서 작업 이어가기 (GitHub)
+
+코드는 GitHub(`yolkgit/factory`)에 보관한다. **기준 브랜치는 `main`.**
+
+> ⚠️ 이 저장소는 **공개(public)** 다. 인증키·비밀값은 반드시 `.env`에만 두고 커밋하지 않는다(`.gitignore` 처리됨).
+
+### 새 컴퓨터에서 처음 준비 (1회만)
+
+```bash
+git clone https://github.com/yolkgit/factory.git
+cd factory
+npm install
+cp .env.example .env      # 그 다음 .env 에 FACTORY_API_KEY 등을 채운다
+npm start                 # http://localhost:3000
+```
+
+### 작업 시작 전 — 항상 먼저 내려받기
+
+```bash
+git pull
+npm install               # package.json 이 바뀐 경우에만
+```
+
+### 작업 끝낸 뒤 — 올리기
+
+```bash
+git add -A
+git commit -m "무엇을 바꿨는지 한 줄로"
+git push
+```
+
+### push가 거부될 때 (다른 컴퓨터 작업과 겹침)
+
+**강제 푸시하지 말고** 합친다.
+
+```bash
+git pull --no-rebase
+# 충돌 파일을 고친 뒤
+git add -A && git commit
+git push
+```
+
+### 운영 서버(factory.soritok.com)와의 관계
+
+운영 서버의 `~/factory`도 이 저장소의 클론이다. 배포는 **서버에서 내려받아 재빌드**한다.
+
+```bash
+# 서버에서
+cd ~/factory
+git status            # 서버에서 직접 고친 내용이 남아 있는지 먼저 확인
+git pull
+docker compose up -d --build
+```
+
+서버에서 급하게 고친 내용이 있으면 **먼저 서버에서 커밋·푸시**해야 다른 컴퓨터로 전달된다.
+
+```bash
+# 서버에서 (고친 내용이 있을 때)
+cd ~/factory
+git add -A && git commit -m "서버에서 수정한 내용" && git push
+```
+
+### 컴퓨터 간에 공유되지 않는 것
+
+| 항목 | 공유 | 비고 |
+|------|------|------|
+| 코드·데이터(`data/`, `public/ksic-data.json`) | ✅ | git으로 관리 (공공데이터라 저장소에 포함) |
+| `.env` (FACTORY_API_KEY 등) | ❌ | 컴퓨터마다 직접 작성 |
+| `update.log`, `data.bak/` | ❌ | 자동 업데이트 산출물 |
+| cron 등록 | ❌ | 서버에만 설정 (아래 "반기 자동 업데이트" 참고) |
+
 ## 공장 조회 (선택 기능)
 
 "공장 조회" 탭은 한국산업단지공단 **공장등록생산정보조회서비스** 오픈API(data.go.kr)를 사용한다.

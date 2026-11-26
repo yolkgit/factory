@@ -15,6 +15,9 @@
     "indexnow": "node scripts/indexnow.js",
     "build-data": "node scripts/build-data.js"
   },
+  "engines": {
+    "node": ">=22"
+  },
   "license": "ISC",
   "dependencies": {
     "compression": "^1.7.5",
