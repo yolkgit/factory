@@ -12,3 +12,5 @@ services:
       - FACTORY_API_KEY=${FACTORY_API_KEY:-}
       # SEO 정식 사이트 주소(canonical/OG/sitemap). 미설정 시 접속 호스트 자동 사용.
       - SITE_URL=${SITE_URL:-}
+      # 애드센스 심사 기간: 구글에서만 뺄 상세 페이지 종류(upjong,code,job,keco). 빈 값이면 끔.
+      - GOOGLE_NOINDEX_DETAIL=${GOOGLE_NOINDEX_DETAIL-upjong}

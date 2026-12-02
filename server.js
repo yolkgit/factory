@@ -36,6 +36,19 @@ const COMPANY_BASE = `https://api.odcloud.kr/api/15105482/v1/${FACTORY_DATASET.u
 
 app.use(compression());
 
+// 애드센스 심사 기간 동안 템플릿형 상세 페이지를 구글 검색에서만 뺀다.
+// "googlebot:" 접두어가 붙은 X-Robots-Tag 는 구글만 따르므로 네이버(Yeti) 색인·유입은 그대로 유지된다.
+// GOOGLE_NOINDEX_DETAIL=upjong,code,job,keco 처럼 쉼표로 지정. 비우면(빈 문자열) 끈다. 기본값: upjong
+// 승인 후 되돌리기: .env 에 GOOGLE_NOINDEX_DETAIL= (빈 값) 넣고 docker compose up -d --build
+const GOOGLE_NOINDEX_DETAIL = new Set(
+  (process.env.GOOGLE_NOINDEX_DETAIL ?? 'upjong').split(',').map((s) => s.trim()).filter(Boolean)
+);
+app.use((req, res, next) => {
+  const m = /^\/(upjong|code|job|keco)\/[^/]+\/?$/.exec(req.path);
+  if (m && GOOGLE_NOINDEX_DETAIL.has(m[1])) res.set('X-Robots-Tag', 'googlebot: noindex, follow');
+  next();
+});
+
 // 공장 조회 프록시: 인증키를 서버에만 보관하고 클라이언트에는 노출하지 않는다
 app.get('/api/factory', async (req, res) => {
   if (!FACTORY_KEY) {
@@ -431,8 +444,12 @@ app.get('/llms.txt', (req, res) => {
 
 // 정식 URL(canonical/OG)을 주입해 index.html 제공 — 크롤러가 정적 메타를 읽도록
 function serveIndex(req, res) {
+  // 광고가 꺼져 있으면 빈 "추천 상품" 상자를 통째로 뺀다(심사관에게 빈 광고칸이 보이지 않게)
+  const base = codepage.adSideHtml()
+    ? INDEX_HTML
+    : INDEX_HTML.replace(/<aside class="side side-right">[\s\S]*?%%AD_SIDE%%[\s\S]*?<\/aside>/, '');
   res.type('html').send(
-    INDEX_HTML
+    base
       .replace(/%%SITE_URL%%/g, siteUrl(req))
       .replace('%%HEADER%%', codepage.headerNavHtml('home'))
       .replace('%%HEADER_CSS%%', codepage.HEADER_CSS)
