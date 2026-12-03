@@ -134,12 +134,103 @@ app.get('/api/factory', async (req, res) => {
   }
 });
 
+// ---- 축소된 파일데이터 결과를 실시간 API로 보강 ----
+// 포털이 전국등록공장현황을 5필드로 줄이면서 공장등록번호·업종코드가 사라졌다.
+// 다만 회사명으로 실시간 API(공장등록생산정보)를 치면 같은 공장의 그 값들을 받을 수 있어,
+// 목록을 받은 뒤 회사별로 한 번씩 조회해 채운다.
+// 호출량을 아끼려 회사명 단위로 캐시하고, 동시 실행 수와 전체 소요 시간에 상한을 둔다.
+// 보강은 어디까지나 덤이라 실패해도 목록 자체는 그대로 내보낸다.
+const enrichCache = new Map();          // 회사명 -> { ts, items }
+const ENRICH_TTL = 6 * 3600 * 1000;
+const ENRICH_CONCURRENCY = 6;
+const ENRICH_BUDGET_MS = 9000;          // 이 시간을 넘기면 남은 건은 보강하지 않는다
+
+// 주소 비교용 정규화: 괄호 주기·공백·구분기호를 없애 표기 차이를 흡수한다
+function normAddr(v) {
+  return String(v || '').replace(/\([^)]*\)/g, '').replace(/[\s,·.-]/g, '');
+}
+function commonPrefixLen(a, b) {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+
+async function realtimeByCompany(name) {
+  const key = String(name || '').trim();
+  if (!key) return [];
+  const hit = enrichCache.get(key);
+  if (hit && Date.now() - hit.ts < ENRICH_TTL) return hit.items;
+  const qs = new URLSearchParams({
+    serviceKey: FACTORY_KEY, type: 'JSON', pageNo: '1', numOfRows: '30', cmpnyNm: key,
+  });
+  let items = [];
+  try {
+    const r = await fetch(`${FACTORY_BASE}/getFctryPrdctnService_v2?${qs}`, { signal: AbortSignal.timeout(6000) });
+    const j = JSON.parse(await r.text());
+    const raw = j.response?.body?.items?.item ?? j.response?.body?.items ?? [];
+    items = (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
+  } catch (e) {
+    items = [];
+  }
+  enrichCache.set(key, { ts: Date.now(), items });
+  if (enrichCache.size > 2000) enrichCache.clear();
+  return items;
+}
+
+// 같은 회사가 공장을 여러 곳 두기도 한다. 주소가 충분히 겹칠 때만 같은 공장으로 본다
+// (잘못 붙이면 엉뚱한 공장등록번호를 보여주게 되므로 애매하면 채우지 않는다).
+function pickRealtimeMatch(cands, item) {
+  if (!cands.length) return null;
+  const target = normAddr(item.adres);
+  let best = null;
+  let bestScore = 0;
+  for (const c of cands) {
+    const score = commonPrefixLen(normAddr(c.rnAdres || c.adres), target);
+    if (score > bestScore) { bestScore = score; best = c; }
+  }
+  if (best && bestScore >= 10) return best;
+  if (cands.length === 1 && normAddr(cands[0].cmpnyNm) === normAddr(item.cmpnyNm)) return cands[0];
+  return null;
+}
+
+async function enrichWithRealtime(items) {
+  const names = [...new Set(items.map((i) => i.cmpnyNm).filter(Boolean))];
+  const byName = new Map();
+  const deadline = Date.now() + ENRICH_BUDGET_MS;
+  let idx = 0;
+  const worker = async () => {
+    while (idx < names.length && Date.now() < deadline) {
+      const n = names[idx++];
+      byName.set(n, await realtimeByCompany(n));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ENRICH_CONCURRENCY, names.length) }, worker));
+  let filled = 0;
+  for (const it of items) {
+    const m = pickRealtimeMatch(byName.get(it.cmpnyNm) || [], it);
+    if (!m) continue;
+    filled++;
+    it.fctryManageNo = m.fctryManageNo || '';
+    it.indutyNm = it.indutyNm || m.indutyNm || '';
+    it.indutyCodes = it.indutyCodes || m.indutyCodes || m.rprsntvIndutyCode || '';
+    it.rprsntvNm = it.rprsntvNm || m.rprsntvNm || '';
+    it.tel = it.tel || m.cmpnyTelno || '';
+    it.fax = it.fax || m.cmpnyFxnum || '';
+    it.emp = it.emp || m.allEmplyCo || '';
+    it.homepage = it.homepage || m.hmpadr || '';
+    it.firstRegistDe = it.firstRegistDe || m.frstFctryRegistDe || '';
+    it.mgmtOrg = it.mgmtOrg || m.cvplChrgOrgnztNm || '';
+  }
+  return filled;
+}
+
 // 산업분류코드(업종코드)로 기업 조회 — 전국등록공장현황 odcloud API
 app.get('/api/company', async (req, res) => {
   if (!FACTORY_KEY) {
     return res.status(503).json({ ok: false, reason: 'no_key', message: '인증키가 설정되지 않았습니다.' });
   }
-  const { indutyCode = '', cmpnyNm = '', sido = '', product = '', material = '', pageNo = '1', perPage = '20' } = req.query;
+  const { indutyCode = '', cmpnyNm = '', sido = '', product = '', material = '', pageNo = '1', perPage = '20', enrich = '' } = req.query;
   if (!indutyCode && !cmpnyNm && !product && !material) {
     return res.status(400).json({ ok: false, reason: 'no_query', message: '업종코드·회사명·생산품 중 하나 이상 입력하세요.' });
   }
@@ -212,8 +303,14 @@ app.get('/api/company', async (req, res) => {
       auxArea: num(r['부대시설면적']), bldArea: num(r['건축면적']),
       pilji: num(r['필지수']),
     }));
+    // 공장등록번호·업종코드는 축소된 파일데이터에 없다 — 실시간 API로 채워 넣는다
+    let enriched = 0;
+    if (String(enrich) === '1' && items.length && CAPS.product) {
+      try { enriched = await enrichWithRealtime(items); } catch (e) { enriched = 0; }
+    }
     res.json({
       ok: true,
+      enriched,
       totalCount: Number(data.totalCount || 0),
       matchCount: Number(data.matchCount || items.length),
       pageNo: Number(data.page || pageNo),
