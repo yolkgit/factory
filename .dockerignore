@@ -1,0 +1,19 @@
+node_modules
+.git
+.gitignore
+
+# 자체 수집 공장 DB — docker-compose 에서 data/ 를 읽기전용으로 마운트하므로
+# 이미지에 넣을 필요가 없다(넣으면 빌드 컨텍스트가 수십 MB 늘고 갱신 때마다 재빌드해야 한다)
+data/factories.db
+data/factories.db-wal
+data/factories.db-shm
+
+# 빌드에 쓰지 않는 것들
+*.bak
+*.bak-*
+scripts/
+blog/
+deploy.sh
+update.sh
+README.md
+data/*.xlsx

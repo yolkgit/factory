@@ -1435,12 +1435,19 @@ function findFactoriesFor(code) {
   companySearch(1);
 }
 
-// 입력 코드(11차 기준)를 공장 데이터의 10차 '대표업종' 코드로 변환.
-// 신구연계에 있으면 10차 코드 목록, 없으면(코드 불변 또는 직접 10차 입력) 입력값 그대로 사용.
+// 입력 코드(11차 기준)에 대응하는 10차 '대표업종' 코드.
+// 신구연계에 있으면 10차 코드 목록, 없으면(코드 불변 또는 직접 10차 입력) 입력값 그대로.
 function to10th(code) {
   const olds = NEW2OLD.get(code);
   if (olds && olds.length) return olds.map((o) => o.old);
   return [code];
+}
+
+// 자체 수집 DB에서 조회할 코드 목록.
+// 수집한 자료는 11차가 주력이지만(예: 10602 빵류 702곳) 갱신이 안 된 10차 코드도 소수 섞여 있다.
+// 11차 코드만 넣으면 구 코드 레코드를, 10차만 넣으면 대다수를 놓치므로 둘 다 넣는다.
+function codesForLocal(code) {
+  return [...new Set([code, ...to10th(code)])];
 }
 
 async function companySearch(page) {
@@ -1454,13 +1461,17 @@ async function companySearch(page) {
   }
   const node = NODES.get(code);
   const oldCodes = to10th(code);
-  // 자체 수집 DB는 연계된 10차 코드를 전부, 부업종까지 함께 본다.
-  // 포털 파일데이터만 쓰는 경우 서버가 첫 코드로 좁힌다.
+  // 자체 수집 DB는 11차·10차 코드를 함께, 부업종까지 본다.
+  // 포털 파일데이터만 쓰는 경우 10차 대표업종 단일 비교뿐이라 서버가 첫 코드로 좁힌다.
   const local = factoryCaps && factorySource === 'local';
-  const queryCode = local ? oldCodes.join(',') : oldCodes[0];
+  const codeList = local ? codesForLocal(code) : oldCodes;
+  const queryCode = local ? codeList.join(',') : codeList[0];
   const ctxName = node ? `${esc(code)} ${esc(node.name)}` : esc(code);
-  const convNote = (oldCodes[0] !== code || oldCodes.length > 1)
-    ? `<div class="fnote" style="margin:0 0 10px;">공장 등록자료는 10차 분류 기준이라 <b>${esc(oldCodes.join(', '))}</b>(10차)로 조회합니다.${oldCodes.length > 1 ? (local ? ' 연계된 코드 전부를 함께 봅니다.' : ' (여러 연계코드 중 첫 코드 기준)') : ''}</div>`
+  const others = codeList.filter((c) => c !== code);
+  const convNote = others.length
+    ? `<div class="fnote" style="margin:0 0 10px;">${local
+        ? `등록자료에 11차·10차 코드가 섞여 있어 <b>${esc(codeList.join(', '))}</b>를 함께 조회합니다.`
+        : `공장 등록자료는 10차 분류 기준이라 <b>${esc(oldCodes.join(', '))}</b>(10차)로 조회합니다.${oldCodes.length > 1 ? ' (여러 연계코드 중 첫 코드 기준)' : ''}`}</div>`
     : '';
   el.innerHTML = `<div class="loading">${ctxName} 등록기업을 조회하고 있습니다…</div>`;
   const qs = new URLSearchParams({ indutyCode: queryCode, pageNo: String(page), perPage: '20' });

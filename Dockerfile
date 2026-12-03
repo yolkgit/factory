@@ -5,7 +5,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-COPY server.js codepage.js jobpage.js kecopage.js upjongpage.js sitepages.js wire.js ad-slot.html ./
+# 루트의 모든 .js 를 복사한다(개별 나열은 모듈을 추가할 때 빠뜨리기 쉽다)
+COPY *.js ad-slot.html ./
 COPY public/ ./public/
 COPY data/ ./data/
 

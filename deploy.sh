@@ -20,9 +20,14 @@ git log --oneline -1
 say "컨테이너 재생성"
 docker compose up -d --build || exit 1
 
-say "기동 로그"
+say "기동 확인"
 sleep 3
-docker compose logs --tail=6 ksic-search 2>&1 | tail -6
+if ! docker compose ps --format '{{.Service}} {{.State}}' 2>/dev/null | grep -q 'ksic-search running'; then
+  echo "컨테이너가 떠 있지 않습니다. 기동 로그:"
+  docker compose logs --tail=30 ksic-search 2>&1
+  exit 1
+fi
+docker compose logs --tail=4 ksic-search 2>&1 | tail -4
 
 say "업종코드 기준 판별 (10차/11차)"
 if [ -f data/factories.db ]; then
@@ -32,7 +37,11 @@ else
 fi
 
 say "검색 자료 상태"
-curl -sS "$URL/api/factory/status" | python3 -c "
+if ! status_out=$(curl -sS --max-time 20 "$URL/api/factory/status" 2>&1); then
+  echo "서버 응답 없음: $status_out"
+  exit 1
+fi
+printf '%s' "$status_out" | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 caps=d.get('caps') or {}
@@ -43,9 +52,17 @@ print('자체DB:', d.get('local'))"
 
 probe() { # $1=설명  $2=쿼리스트링
   say "$1"
-  curl -sS -G "$URL/api/company" $2 | python3 -c "
+  local out
+  if ! out=$(curl -sS --max-time 30 -G "$URL/api/company" $2 2>&1); then
+    echo "요청 실패: $out"
+    return
+  fi
+  printf '%s' "$out" | python3 -c "
 import json,sys
-d=json.load(sys.stdin)
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print('JSON 아님:', sys.stdin.read()[:200] if False else '응답이 비었거나 JSON이 아닙니다'); raise SystemExit
 if not d.get('ok'):
     print('실패:', d.get('reason'), str(d.get('message'))[:160]); raise SystemExit
 print('일치', d.get('matchCount'), '곳 / 전체', d.get('totalCount'), '| 자료', d.get('source') or 'portal')
