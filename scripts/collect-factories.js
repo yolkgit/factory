@@ -283,6 +283,15 @@ async function main() {
   printStatus(db);
   const left = db.prepare('SELECT COUNT(*) n FROM collect_keyword WHERE done = 0').get().n;
   console.log(left ? `\n미완 키워드 ${left}개 — 같은 명령을 다시 실행하면 이어서 받습니다.` : '\n모든 키워드 수집 완료.');
+  // WAL 을 정리하고 평범한 journal 모드로 되돌린다.
+  // 서버는 이 DB를 읽기전용으로 열고, 컨테이너에는 읽기전용으로 마운트되는데
+  // WAL 모드는 -shm 파일을 만들 수 있어야 해서 읽기전용 열기가 실패한다.
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.exec('PRAGMA journal_mode = DELETE');
+  } catch (e) {
+    console.error('WAL 정리 실패(무시 가능):', e.message);
+  }
   db.close();
 }
 

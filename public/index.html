@@ -1333,11 +1333,13 @@ function renderFeasibility(code, d) {
 /* ---------- 공장 조회 (한국산업단지공단 오픈API 프록시) ---------- */
 let factoryEnabled = null;
 let factoryCaps = null;
+let factorySource = '';   // 'local' = 자체 수집 DB, 'portal' = 공공데이터포털 파일데이터
 async function checkFactory() {
   try {
     const j = await (await fetch('api/factory/status')).json();
     factoryEnabled = j.enabled;
     factoryCaps = j.caps || null;
+    factorySource = j.source || '';
   } catch { factoryEnabled = false; }
   applyFactoryCaps();
 }
@@ -1452,10 +1454,13 @@ async function companySearch(page) {
   }
   const node = NODES.get(code);
   const oldCodes = to10th(code);
-  const queryCode = oldCodes[0]; // 10차 대표업종 기준 조회
+  // 자체 수집 DB는 연계된 10차 코드를 전부, 부업종까지 함께 본다.
+  // 포털 파일데이터만 쓰는 경우 서버가 첫 코드로 좁힌다.
+  const local = factoryCaps && factorySource === 'local';
+  const queryCode = local ? oldCodes.join(',') : oldCodes[0];
   const ctxName = node ? `${esc(code)} ${esc(node.name)}` : esc(code);
-  const convNote = (queryCode !== code || oldCodes.length > 1)
-    ? `<div class="fnote" style="margin:0 0 10px;">공장 등록자료는 10차 분류 기준이라 <b>${esc(oldCodes.join(', '))}</b>(10차 대표업종)로 조회합니다.${oldCodes.length > 1 ? ' (여러 연계코드 중 첫 코드 기준)' : ''}</div>`
+  const convNote = (oldCodes[0] !== code || oldCodes.length > 1)
+    ? `<div class="fnote" style="margin:0 0 10px;">공장 등록자료는 10차 분류 기준이라 <b>${esc(oldCodes.join(', '))}</b>(10차)로 조회합니다.${oldCodes.length > 1 ? (local ? ' 연계된 코드 전부를 함께 봅니다.' : ' (여러 연계코드 중 첫 코드 기준)') : ''}</div>`
     : '';
   el.innerHTML = `<div class="loading">${ctxName} 등록기업을 조회하고 있습니다…</div>`;
   const qs = new URLSearchParams({ indutyCode: queryCode, pageNo: String(page), perPage: '20' });

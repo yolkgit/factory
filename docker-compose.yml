@@ -5,6 +5,10 @@ services:
     restart: unless-stopped
     ports:
       - "3007:3000"
+    volumes:
+      # 자체 수집 공장 DB는 호스트에서 만든다(scripts/collect-factories.js).
+      # data/ 를 읽기전용으로 걸어 두면 수집·갱신 후 재빌드 없이 컨테이너 재시작만으로 반영된다.
+      - ./data:/app/data:ro
     environment:
       - PORT=3000
       - TZ=Asia/Seoul

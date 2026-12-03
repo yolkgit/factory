@@ -2,6 +2,7 @@ const express = require('express');
 const compression = require('compression');
 const path = require('path');
 const fs = require('fs');
+const factorydb = require('./factorydb');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -41,7 +42,7 @@ const DS_FIELDS = Array.isArray(FACTORY_DATASET.fields) && FACTORY_DATASET.field
 const hasField = (f) => !DS_FIELDS || DS_FIELDS.has(f);
 // 지역 필터: '시도명'이 빠진 축소판에서는 '공장주소' 앞부분으로 대신한다
 const REGION_FIELD = hasField('시도명') ? '시도명' : (hasField('공장주소') ? '공장주소' : null);
-const CAPS = {
+const PORTAL_CAPS = {
   code: hasField('대표업종'),
   product: hasField('생산품'),
   material: hasField('원자재'),
@@ -49,6 +50,9 @@ const CAPS = {
   region: !!REGION_FIELD,
   feasibility: ['대표업종', '공장규모', '종업원합계', '시도명', '설립구분'].every(hasField),
 };
+// 자체 수집 DB(data/factories.db)가 있으면 그것을 1차 자료로 삼는다.
+// 포털이 파일데이터를 또 축소해도 업종코드·생산품 검색이 멈추지 않는다.
+const CAPS = factorydb.caps() || PORTAL_CAPS;
 const REDUCED_MSG = '공공데이터포털이 이 자료를 항목이 줄어든 파일로 교체해 해당 검색이 중단되었습니다.';
 
 app.use(compression());
@@ -227,33 +231,57 @@ async function enrichWithRealtime(items) {
 
 // 산업분류코드(업종코드)로 기업 조회 — 전국등록공장현황 odcloud API
 app.get('/api/company', async (req, res) => {
-  if (!FACTORY_KEY) {
-    return res.status(503).json({ ok: false, reason: 'no_key', message: '인증키가 설정되지 않았습니다.' });
-  }
   const { indutyCode = '', cmpnyNm = '', sido = '', product = '', material = '', pageNo = '1', perPage = '20', enrich = '' } = req.query;
   if (!indutyCode && !cmpnyNm && !product && !material) {
     return res.status(400).json({ ok: false, reason: 'no_query', message: '업종코드·회사명·생산품 중 하나 이상 입력하세요.' });
   }
-  // 교체된 자료에 없는 항목으로는 조회할 수 없다 — 왜 안 되는지 분명히 알린다
-  if (indutyCode && !CAPS.code) {
+  // 자체 수집 DB가 있으면 포털을 거치지 않는다 — 업종코드(부업종 포함) 검색이 되고,
+  // 포털이 자료를 또 축소하거나 인증키가 없어도 멈추지 않는다.
+  if (factorydb.isReady()) {
+    try {
+      const hit = factorydb.search({ indutyCode, cmpnyNm, product, sido, pageNo, perPage });
+      const st = factorydb.stats();
+      // 원자재는 실시간 API가 주지 않아 자체 DB에도 없다
+      const notice = material ? '원자재 항목은 제공되지 않아 조건에서 제외하고 조회했습니다.' : '';
+      return res.json({
+        ok: true,
+        source: 'local',
+        totalCount: st.total,
+        matchCount: hit.total,
+        pageNo: hit.pageNo,
+        perPage: hit.perPage,
+        items: hit.items,
+        ...(notice ? { notice } : {}),
+      });
+    } catch (e) {
+      // 자체 DB에 문제가 있으면 아래 포털 경로로 계속 간다
+      console.error('factorydb 검색 실패 — 포털 경로로 대체:', e.message);
+    }
+  }
+  if (!FACTORY_KEY) {
+    return res.status(503).json({ ok: false, reason: 'no_key', message: '인증키가 설정되지 않았습니다.' });
+  }
+  // 아래는 포털 파일데이터 경로 — 가능한 조건은 그 자료의 필드로 판단한다
+  if (indutyCode && !PORTAL_CAPS.code) {
     return res.status(409).json({ ok: false, reason: 'field_unavailable', field: '대표업종',
       message: `${REDUCED_MSG} 업종코드 대신 '생산품으로 검색'을 이용해 주세요.` });
   }
-  if (material && !CAPS.material && !product && !cmpnyNm) {
+  if (material && !PORTAL_CAPS.material && !product && !cmpnyNm) {
     return res.status(409).json({ ok: false, reason: 'field_unavailable', field: '원자재',
       message: `${REDUCED_MSG} 원자재 대신 생산품으로 검색해 주세요.` });
   }
   const qs = new URLSearchParams({ serviceKey: FACTORY_KEY, page: String(pageNo), perPage: String(perPage) });
   // 이 데이터셋은 10차 산업분류 '대표업종' 코드로 필터. 클라이언트가 11차→10차 변환해 전달.
   // (업종코드 필드는 복수 코드가 천단위 콤마로 합쳐져 있어 LIKE 매칭이 불가능하므로 대표업종::EQ 사용)
-  if (indutyCode && CAPS.code) qs.append('cond[대표업종::EQ]', indutyCode);
+  // 이 자료는 단일 값 비교만 가능하므로 여러 코드가 와도 첫 코드만 쓴다(자체 DB 경로는 전부 본다)
+  if (indutyCode && PORTAL_CAPS.code) qs.append('cond[대표업종::EQ]', String(indutyCode).split(',')[0].trim());
   if (cmpnyNm) qs.append('cond[회사명::LIKE]', cmpnyNm);
   if (sido && REGION_FIELD) qs.append(`cond[${REGION_FIELD}::LIKE]`, sido);
   if (product) qs.append('cond[생산품::LIKE]', product);
-  if (material && CAPS.material) qs.append('cond[원자재::LIKE]', material);
+  if (material && PORTAL_CAPS.material) qs.append('cond[원자재::LIKE]', material);
   // 입력했지만 자료에 없어 적용하지 못한 필터는 결과와 함께 알린다
   const ignored = [];
-  if (material && !CAPS.material) ignored.push('원자재');
+  if (material && !PORTAL_CAPS.material) ignored.push('원자재');
   if (sido && !REGION_FIELD) ignored.push('지역');
   try {
     const r = await fetch(`${COMPANY_BASE}?${qs}`, { signal: AbortSignal.timeout(20000) });
@@ -409,8 +437,14 @@ app.get('/api/feasibility', async (req, res) => {
 app.get('/api/factory/status', (req, res) => {
   // caps: 현재 데이터셋으로 가능한 검색 종류. 클라이언트가 이걸 보고 탭을 켜고 끈다.
   res.json({
-    enabled: !!FACTORY_KEY,
+    // 자체 DB만 있어도 업종코드·생산품·회사명 검색은 된다(실시간 상세조회만 인증키가 필요)
+    enabled: !!FACTORY_KEY || factorydb.isReady(),
     caps: CAPS,
+    source: factorydb.isReady() ? 'local' : 'portal',
+    local: (() => {
+      const l = factorydb.stats();
+      return l && l.ready ? { total: l.total, codes: l.codes, updated: l.updated } : null;
+    })(),
     dataset: { total: FACTORY_DATASET.total || null, detailed: !!FACTORY_DATASET.detailed },
   });
 });
@@ -604,4 +638,9 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
 
 app.listen(PORT, () => {
   console.log(`ksic-search listening on :${PORT} (factory API: ${FACTORY_KEY ? 'on' : 'off'}, site: ${SITE_URL || 'auto'})`);
+  // 공장 검색이 어느 자료로 돌고 있는지 — 자체 DB가 안 열리면 조용히 포털로 넘어가므로 분명히 남긴다
+  const fdb = factorydb.stats();
+  console.log(fdb && fdb.ready
+    ? `공장 검색: 자체 DB (${fdb.total.toLocaleString()}곳 · 업종코드 ${fdb.codes}종 · 수집 ${fdb.updated})`
+    : `공장 검색: 공공데이터포털 파일데이터 (자체 DB 미사용 — ${fdb ? fdb.reason : 'unknown'})`);
 });
