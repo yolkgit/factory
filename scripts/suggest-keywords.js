@@ -58,13 +58,38 @@ function main() {
   console.log(`명단의 상호        ${listed.length.toLocaleString()}개`);
   console.log(`  양쪽 모두        ${both.toLocaleString()}개`);
   console.log(`  수집분에만       ${(got.size - both).toLocaleString()}개  (명단 이후 신규 등록)`);
-  console.log(`  명단에만         ${missing.length.toLocaleString()}개  (아직 못 받은 업체 + 그간 폐업한 업체)`);
-  console.log('명단은 과거 스냅샷이므로 "명단에만" 전부를 받을 수 있는 것은 아닙니다.');
+  console.log(`  명단에만         ${missing.length.toLocaleString()}개`);
   if (!missing.length) { console.log('\n빠진 업체가 없습니다.'); db.close(); return; }
+
+  // 전체를 이미 받은 키워드로 미수집 업체를 가른다.
+  // 그 키워드의 결과를 끝까지 받았는데도 명단에만 남아 있다면 실시간 API에 없는 업체다
+  // (대개 폐업·등록취소). 이들을 후보 집계에 섞으면 받을 수 없는 것을 덮겠다는 추천이 나온다.
+  const hasKwTable = db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name='collect_keyword'").get().n;
+  const doneKw = hasKwTable
+    ? db.prepare('SELECT keyword FROM collect_keyword WHERE done = 1').all().map((r) => r.keyword)
+    : [];
+  const unreachable = new Uint8Array(missing.length);
+  let unreachableN = 0;
+  if (doneKw.length) {
+    missing.forEach((n, i) => {
+      if (doneKw.some((k) => n.includes(k))) { unreachable[i] = 1; unreachableN += 1; }
+    });
+    console.log(`    받을 수 없음   ${unreachableN.toLocaleString()}개  (이미 전부 받은 키워드에 걸리는데도 없음 → 폐업·등록취소)`);
+    console.log(`    아직 안 닿음   ${(missing.length - unreachableN).toLocaleString()}개  (키워드를 더 넣으면 받을 수 있는 몫)`);
+  }
+  console.log('명단은 2024년 말 스냅샷이므로 "명단에만" 전부를 받을 수 있는 것은 아닙니다.');
+
+  // 추천은 '아직 안 닿은' 업체만 대상으로 한다
+  const target = missing.filter((_, i) => !unreachable[i]);
+  if (!target.length) {
+    console.log('\n키워드를 더 넣어 받을 수 있는 업체가 없습니다. 수집은 여기서 수렴했습니다.');
+    db.close();
+    return;
+  }
 
   // 토큰 → 그 토큰을 포함한 미수집 상호들의 인덱스
   const byToken = new Map();
-  missing.forEach((n, i) => {
+  target.forEach((n, i) => {
     for (const t of tokensOf(n, 2, 4)) {
       let a = byToken.get(t);
       if (!a) { a = []; byToken.set(t, a); }
@@ -72,10 +97,12 @@ function main() {
     }
   });
   for (const [t, a] of byToken) if (a.length < MIN_FREQ) byToken.delete(t);
-  console.log(`후보 키워드        ${byToken.size.toLocaleString()}개 (${MIN_FREQ}곳 이상에 등장하는 말)`);
+  // 이미 전부 받은 키워드는 다시 넣어도 새로 들어오는 것이 없다
+  for (const k of doneKw) byToken.delete(k);
+  console.log(`\n후보 키워드        ${byToken.size.toLocaleString()}개 (${MIN_FREQ}곳 이상에 등장하고, 아직 쓰지 않은 말)`);
 
   // 그리디 집합 덮기 — 적은 키워드로 최대한 많은 업체를 덮는다
-  const covered = new Uint8Array(missing.length);
+  const covered = new Uint8Array(target.length);
   const picked = [];
   let total = 0;
   for (let round = 0; round < MAX_KEYWORDS; round += 1) {
@@ -95,10 +122,10 @@ function main() {
 
   console.log('\n추천 키워드 (새로 덮는 업체 수 / 누적)');
   for (const p of picked) {
-    console.log(`  ${p.kw.padEnd(8)} ${String(p.gain).padStart(6)}  ${(p.cum / missing.length * 100).toFixed(1)}%`);
+    console.log(`  ${p.kw.padEnd(8)} ${String(p.gain).padStart(6)}  ${(p.cum / target.length * 100).toFixed(1)}%`);
   }
-  const rest = missing.filter((_, i) => !covered[i]);
-  console.log(`\n이 ${picked.length}개로 빠진 업체의 ${(total / missing.length * 100).toFixed(1)}% 를 덮습니다.`);
+  const rest = target.filter((_, i) => !covered[i]);
+  console.log(`\n이 ${picked.length}개로 '아직 안 닿은' ${target.length.toLocaleString()}개 중 ${(total / target.length * 100).toFixed(1)}% 를 덮습니다.`);
   console.log(`남는 ${rest.length.toLocaleString()}개 예시: ${rest.slice(0, 10).join(', ')}`);
 
   if (!picked.length) { db.close(); return; }
