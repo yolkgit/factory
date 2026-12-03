@@ -10,6 +10,13 @@ URL="${URL:-http://localhost:3007}"
 say() { printf '\n\033[1m▶ %s\033[0m\n' "$1"; }
 quiet() { grep -v ExperimentalWarning | grep -v trace-warnings; }
 
+# WAL 모드로 남은 DB는 서버가 읽기전용으로 열지 못해 조용히 포털 경로로 넘어간다
+if [ -f data/factories.db-wal ] || [ -f data/factories.db-shm ]; then
+  echo "경고: data/factories.db-wal(-shm) 이 남아 있습니다 — 서버가 자체 DB를 못 읽을 수 있습니다."
+  echo "     고치려면: docker compose stop ksic-search && node scripts/fix-db-journal.js && docker compose start ksic-search"
+  echo ""
+fi
+
 say "코드 받기"
 if ! git pull --ff-only; then
   echo "pull 실패 — 커밋되지 않은 로컬 변경이 있는지 확인하세요 (git status)"
@@ -28,6 +35,12 @@ if ! docker compose ps --format '{{.Service}} {{.State}}' 2>/dev/null | grep -q 
   exit 1
 fi
 docker compose logs --tail=4 ksic-search 2>&1 | tail -4
+# 어느 자료로 도는지 — 자체 DB를 못 읽으면 에러 없이 포털로 넘어가므로 분명히 확인한다
+if docker compose logs ksic-search 2>&1 | grep -q '공장 검색: 자체 DB'; then
+  docker compose logs ksic-search 2>&1 | grep '공장 검색:' | tail -1
+else
+  echo "주의: 자체 DB를 쓰지 않고 있습니다. 위 로그의 '공장 검색:' 줄을 확인하세요."
+fi
 
 say "업종코드 기준 판별 (10차/11차)"
 if [ -f data/factories.db ]; then

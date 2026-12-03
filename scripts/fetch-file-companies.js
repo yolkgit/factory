@@ -30,8 +30,8 @@ function loadEnv() {
 
 function openDb() {
   const db = new DatabaseSync(DB_PATH);
+  // WAL 을 쓰지 않는 이유는 scripts/collect-factories.js 의 같은 자리 주석 참고
   db.exec(`
-    PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS file_company (
       seq       TEXT PRIMARY KEY,   -- 파일데이터의 '순번'
       cmpny_nm  TEXT NOT NULL,
@@ -111,10 +111,6 @@ async function main() {
   const uniq = db.prepare('SELECT COUNT(DISTINCT cmpny_nm) n FROM file_company').get().n;
   console.log(`\n파일데이터 ${have.toLocaleString()}건 (회사명 ${uniq.toLocaleString()}개) · 전체 ${total ? total.toLocaleString() : '?'}`);
   if (getState(db, 'done', '') !== '1') console.log('아직 남았습니다 — 같은 명령을 다시 실행하면 이어서 받습니다.');
-  try {
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.exec('PRAGMA journal_mode = DELETE');
-  } catch {}
   db.close();
 }
 

@@ -45,8 +45,20 @@ function loadEnv() {
 function openDb() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
+  // journal 모드는 기본(DELETE)을 쓴다. WAL 로 두면 -wal/-shm 이 남고,
+  // 서버가 이 DB를 읽기전용으로 열 때 -shm 을 만들 수 없어 실패한다.
+  // 이미 WAL 로 바뀐 DB는 되돌린다 — 서버가 열고 있으면 막히므로 실패해도 넘어간다.
+  try {
+    const m = db.prepare('PRAGMA journal_mode').get().journal_mode;
+    if (String(m).toLowerCase() === 'wal') {
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      db.exec('PRAGMA journal_mode = DELETE');
+    }
+  } catch (e) {
+    console.error(`journal 모드를 되돌리지 못했습니다(${e.message}).`);
+    console.error('수집은 계속합니다. 끝난 뒤 서버를 멈춘 상태에서 npm run fix-db-journal 로 정리하세요.');
+  }
   db.exec(`
-    PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS factory (
       manage_no       TEXT PRIMARY KEY,
       cmpny_nm        TEXT NOT NULL,
@@ -283,15 +295,6 @@ async function main() {
   printStatus(db);
   const left = db.prepare('SELECT COUNT(*) n FROM collect_keyword WHERE done = 0').get().n;
   console.log(left ? `\n미완 키워드 ${left}개 — 같은 명령을 다시 실행하면 이어서 받습니다.` : '\n모든 키워드 수집 완료.');
-  // WAL 을 정리하고 평범한 journal 모드로 되돌린다.
-  // 서버는 이 DB를 읽기전용으로 열고, 컨테이너에는 읽기전용으로 마운트되는데
-  // WAL 모드는 -shm 파일을 만들 수 있어야 해서 읽기전용 열기가 실패한다.
-  try {
-    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    db.exec('PRAGMA journal_mode = DELETE');
-  } catch (e) {
-    console.error('WAL 정리 실패(무시 가능):', e.message);
-  }
   db.close();
 }
 
