@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# 배포 + 검증을 한 번에 한다. 서버에서 ./deploy.sh 로 실행.
+#
+# 하는 일: git pull → 컨테이너 재생성 → 기동 로그 → 업종코드 기준 판별 → 검색 4종 실측
+# 출력 전체를 그대로 공유하면 어디가 어긋났는지 바로 알 수 있다.
+set -uo pipefail
+cd "$(dirname "$0")"
+
+URL="${URL:-http://localhost:3007}"
+say() { printf '\n\033[1m▶ %s\033[0m\n' "$1"; }
+quiet() { grep -v ExperimentalWarning | grep -v trace-warnings; }
+
+say "코드 받기"
+if ! git pull --ff-only; then
+  echo "pull 실패 — 커밋되지 않은 로컬 변경이 있는지 확인하세요 (git status)"
+  exit 1
+fi
+git log --oneline -1
+
+say "컨테이너 재생성"
+docker compose up -d --build || exit 1
+
+say "기동 로그"
+sleep 3
+docker compose logs --tail=6 ksic-search 2>&1 | tail -6
+
+say "업종코드 기준 판별 (10차/11차)"
+if [ -f data/factories.db ]; then
+  node scripts/check-induty-codes.js 2>&1 | quiet
+else
+  echo "data/factories.db 가 없습니다 — node scripts/collect-factories.js 로 먼저 수집하세요."
+fi
+
+say "검색 자료 상태"
+curl -sS "$URL/api/factory/status" | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+caps=d.get('caps') or {}
+print('자료:', d.get('source'))
+print('가능:', ', '.join(k for k,v in caps.items() if v) or '없음')
+print('불가:', ', '.join(k for k,v in caps.items() if not v) or '없음')
+print('자체DB:', d.get('local'))"
+
+probe() { # $1=설명  $2=쿼리스트링
+  say "$1"
+  curl -sS -G "$URL/api/company" $2 | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+if not d.get('ok'):
+    print('실패:', d.get('reason'), str(d.get('message'))[:160]); raise SystemExit
+print('일치', d.get('matchCount'), '곳 / 전체', d.get('totalCount'), '| 자료', d.get('source') or 'portal')
+for i in d['items'][:3]:
+    print(' ', i['cmpnyNm'], '|', i.get('indutyCodes') or '-', '|', (i.get('mainProductCn') or '-')[:40], '|', i.get('fctryManageNo') or '번호없음')"
+}
+
+probe "업종코드 검색 20499 (그 외 기타 화학제품)" "-d indutyCode=20499 -d perPage=3"
+probe "업종코드 다중 조회 20499,21301"            "-d indutyCode=20499,21301 -d perPage=3"
+probe "생산품 검색 제설제"                        "--data-urlencode product=제설제 -d perPage=3"
+probe "회사명 검색 퓨맥스"                        "--data-urlencode cmpnyNm=퓨맥스 -d perPage=3"
+
+say "완료"
