@@ -30,9 +30,26 @@ const FACTORY_DATASET = (() => {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'factory-dataset.json'), 'utf8'));
     if (j && typeof j.uddi === 'string' && j.uddi.startsWith('uddi:')) return j;
   } catch (e) { /* 파일 없으면 기본값 사용 */ }
-  return { uddi: 'uddi:67329811-dbc4-4c82-b3b1-9e6f25721e6e', total: null };
+  return { uddi: 'uddi:791d9b2e-a383-4dbf-97bb-a464ad729375', total: null };
 })();
 const COMPANY_BASE = `https://api.odcloud.kr/api/15105482/v1/${FACTORY_DATASET.uddi}`;
+// 포털이 파일을 교체하며 제공 항목을 줄이기도 한다(2025년말 교체에서 37필드 → 5필드).
+// factory-dataset.json 에 fields 가 기록돼 있으면 그에 맞춰 가능한 검색만 받는다.
+// 기록이 없으면(구버전 파일) 과거처럼 전부 가능하다고 본다.
+const DS_FIELDS = Array.isArray(FACTORY_DATASET.fields) && FACTORY_DATASET.fields.length
+  ? new Set(FACTORY_DATASET.fields) : null;
+const hasField = (f) => !DS_FIELDS || DS_FIELDS.has(f);
+// 지역 필터: '시도명'이 빠진 축소판에서는 '공장주소' 앞부분으로 대신한다
+const REGION_FIELD = hasField('시도명') ? '시도명' : (hasField('공장주소') ? '공장주소' : null);
+const CAPS = {
+  code: hasField('대표업종'),
+  product: hasField('생산품'),
+  material: hasField('원자재'),
+  company: hasField('회사명'),
+  region: !!REGION_FIELD,
+  feasibility: ['대표업종', '공장규모', '종업원합계', '시도명', '설립구분'].every(hasField),
+};
+const REDUCED_MSG = '공공데이터포털이 이 자료를 항목이 줄어든 파일로 교체해 해당 검색이 중단되었습니다.';
 
 app.use(compression());
 
@@ -126,14 +143,27 @@ app.get('/api/company', async (req, res) => {
   if (!indutyCode && !cmpnyNm && !product && !material) {
     return res.status(400).json({ ok: false, reason: 'no_query', message: '업종코드·회사명·생산품 중 하나 이상 입력하세요.' });
   }
+  // 교체된 자료에 없는 항목으로는 조회할 수 없다 — 왜 안 되는지 분명히 알린다
+  if (indutyCode && !CAPS.code) {
+    return res.status(409).json({ ok: false, reason: 'field_unavailable', field: '대표업종',
+      message: `${REDUCED_MSG} 업종코드 대신 '생산품으로 검색'을 이용해 주세요.` });
+  }
+  if (material && !CAPS.material && !product && !cmpnyNm) {
+    return res.status(409).json({ ok: false, reason: 'field_unavailable', field: '원자재',
+      message: `${REDUCED_MSG} 원자재 대신 생산품으로 검색해 주세요.` });
+  }
   const qs = new URLSearchParams({ serviceKey: FACTORY_KEY, page: String(pageNo), perPage: String(perPage) });
   // 이 데이터셋은 10차 산업분류 '대표업종' 코드로 필터. 클라이언트가 11차→10차 변환해 전달.
   // (업종코드 필드는 복수 코드가 천단위 콤마로 합쳐져 있어 LIKE 매칭이 불가능하므로 대표업종::EQ 사용)
-  if (indutyCode) qs.append('cond[대표업종::EQ]', indutyCode);
+  if (indutyCode && CAPS.code) qs.append('cond[대표업종::EQ]', indutyCode);
   if (cmpnyNm) qs.append('cond[회사명::LIKE]', cmpnyNm);
-  if (sido) qs.append('cond[시도명::LIKE]', sido);
+  if (sido && REGION_FIELD) qs.append(`cond[${REGION_FIELD}::LIKE]`, sido);
   if (product) qs.append('cond[생산품::LIKE]', product);
-  if (material) qs.append('cond[원자재::LIKE]', material);
+  if (material && CAPS.material) qs.append('cond[원자재::LIKE]', material);
+  // 입력했지만 자료에 없어 적용하지 못한 필터는 결과와 함께 알린다
+  const ignored = [];
+  if (material && !CAPS.material) ignored.push('원자재');
+  if (sido && !REGION_FIELD) ignored.push('지역');
   try {
     const r = await fetch(`${COMPANY_BASE}?${qs}`, { signal: AbortSignal.timeout(20000) });
     const text = await r.text();
@@ -156,7 +186,8 @@ app.get('/api/company', async (req, res) => {
       adres: r['공장주소'] || r['공장주소_지번'] || '',
       jibunAdres: r['공장주소_지번'] || '',
       corpAdres: r['법인주소'] || '',
-      sido: r['시도명'] || '',
+      // 축소판에는 '시도명'이 없어 공장주소 앞부분(= 시·도)으로 대신한다
+      sido: r['시도명'] || String(r['공장주소'] || '').trim().split(/\s+/)[0] || '',
       sigungu: r['시군구명'] || '',
       emp: r['종업원합계'] || '',
       // 상세 정보
@@ -188,6 +219,7 @@ app.get('/api/company', async (req, res) => {
       pageNo: Number(data.page || pageNo),
       perPage: Number(data.perPage || perPage),
       items,
+      ...(ignored.length ? { notice: `${ignored.join('·')} 필터는 현재 자료에 해당 항목이 없어 적용되지 않았습니다.` } : {}),
     });
   } catch (e) {
     res.status(502).json({ ok: false, reason: 'fetch_error', message: String(e.message || e) });
@@ -227,6 +259,10 @@ async function runLimited(tasks, limit) {
 
 app.get('/api/feasibility', async (req, res) => {
   if (!FACTORY_KEY) return res.status(503).json({ ok: false, reason: 'no_key' });
+  if (!CAPS.feasibility) {
+    return res.status(503).json({ ok: false, reason: 'dataset_reduced',
+      message: `${REDUCED_MSG} 규모·종업원·지역 집계에 필요한 항목이 빠져 사업성 검토를 제공할 수 없습니다.` });
+  }
   const code = String(req.query.code || '').trim();
   if (!codepage.hasCode(code)) return res.status(400).json({ ok: false, reason: 'bad_code', message: '유효한 산업분류코드가 아닙니다.' });
 
@@ -274,7 +310,12 @@ app.get('/api/feasibility', async (req, res) => {
 
 // 인증키 설정 여부만 클라이언트에 알림(키 값은 노출하지 않음)
 app.get('/api/factory/status', (req, res) => {
-  res.json({ enabled: !!FACTORY_KEY });
+  // caps: 현재 데이터셋으로 가능한 검색 종류. 클라이언트가 이걸 보고 탭을 켜고 끈다.
+  res.json({
+    enabled: !!FACTORY_KEY,
+    caps: CAPS,
+    dataset: { total: FACTORY_DATASET.total || null, detailed: !!FACTORY_DATASET.detailed },
+  });
 });
 
 // robots.txt — 검색엔진·AI 크롤러 모두 허용, sitemap 안내
