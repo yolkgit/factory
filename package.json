@@ -13,7 +13,8 @@
     "build-gyeongbi": "node scripts/build-gyeongbi.js",
     "check-factory-dataset": "node scripts/check-factory-dataset.js",
     "indexnow": "node scripts/indexnow.js",
-    "build-data": "node scripts/build-data.js"
+    "build-data": "node scripts/build-data.js",
+    "collect-factories": "node scripts/collect-factories.js"
   },
   "engines": {
     "node": ">=22"
