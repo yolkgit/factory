@@ -66,10 +66,14 @@ function stats() {
   }
 }
 
-// 자체 DB로 가능한 검색. 원자재·공장규모는 실시간 API가 주지 않으므로 여전히 불가.
+// 자체 DB로 가능한 검색. 원자재는 실시간 API가 주지 않아 여전히 불가.
+// 사업성 검토는 공장규모·설립구분 두 섹션만 빠진 형태로 제공한다(feasibilityPartial).
 function caps() {
   if (!isReady()) return null;
-  return { code: true, product: true, material: false, company: true, region: true, feasibility: false };
+  return {
+    code: true, product: true, material: false, company: true, region: true,
+    feasibility: true, feasibilityPartial: true,
+  };
 }
 
 // LIKE 와일드카드가 섞인 입력을 그대로 넣으면 의도하지 않은 매칭이 된다
@@ -142,6 +146,82 @@ function search({ indutyCode = '', cmpnyNm = '', product = '', sido = '', pageNo
   return { total, items: rows.map(toItem), pageNo: page, perPage: per };
 }
 
+// 종업원 구간. 서버의 EMP_BUCKETS 와 라벨을 맞춘다.
+const EMP_CASE = `CASE
+  WHEN f.emp IS NULL OR TRIM(f.emp) = '' OR CAST(f.emp AS INTEGER) <= 0 THEN 0
+  WHEN CAST(f.emp AS INTEGER) <= 9 THEN 1
+  WHEN CAST(f.emp AS INTEGER) <= 49 THEN 2
+  ELSE 3 END`;
+const EMP_LABELS = ['무고용·미기재', '1~9명', '10~49명', '50명 이상'];
+
+const codeList = (v) => String(v).split(/[,\s]+/).map((c) => c.trim()).filter(Boolean);
+const inCodes = (codes) => `EXISTS (SELECT 1 FROM factory_induty i
+  WHERE i.manage_no = f.manage_no AND i.code IN (${codes.map(() => '?').join(',')}))`;
+
+// 사업성 검토용 집계. 포털 파일데이터로는 코드 하나에 API를 40~70회 호출해야 했고
+// (규모·종업원·지역·설립구분·형제코드를 각각 조건별로 세었다) 하루 한도에 금방 닿았다.
+// 자체 DB에서는 쿼리 몇 개로 끝나므로 호출 제약이 없다.
+//
+// 공장규모·설립구분은 실시간 API가 주지 않아 집계할 수 없다. 대신 단지 입주 비율과
+// 최초등록 연도 분포를 낸다 — 다만 폐업한 공장은 이 DB에 없으므로 연도 분포는
+// '그 해에 생긴 수'가 아니라 '그 해 등록 중 지금까지 남은 수'다(생존 편향).
+function feasibility({ codes, siblingCodes = [] }) {
+  const d = open();
+  if (!d) return null;
+  const main = codeList(codes);
+  if (!main.length) return null;
+  const where = inCodes(main);
+
+  const one = (sql, args) => d.prepare(sql).get(...args);
+  const all = (sql, args) => d.prepare(sql).all(...args);
+
+  // 부업종까지 포함한 수와, 대표업종으로 등록한 수를 함께 낸다.
+  // 포털 자료로는 후자만 알 수 있어 "실제 생산 업체는 더 많을 수 있다"고만 적어야 했다.
+  const total = one(`SELECT COUNT(*) n FROM factory f WHERE ${where}`, main).n;
+  const totalRep = one(
+    `SELECT COUNT(*) n FROM factory f WHERE f.rep_induty_code IN (${main.map(() => '?').join(',')})`,
+    main,
+  ).n;
+
+  const empRows = all(
+    `SELECT ${EMP_CASE} b, COUNT(*) n FROM factory f WHERE ${where} GROUP BY b`, main,
+  );
+  const empMap = new Map(empRows.map((r) => [r.b, r.n]));
+  const employee = EMP_LABELS.map((label, i) => ({ label, count: empMap.get(i) || 0 }));
+
+  // 시·도는 고정 목록에 맞추지 않고 실제 값으로 묶는다(행정구역 개편에 자동 대응)
+  const region = all(
+    `SELECT f.sido label, COUNT(*) n FROM factory f WHERE ${where} AND f.sido <> ''
+     GROUP BY f.sido ORDER BY n DESC`, main,
+  ).map((r) => ({ label: r.label, count: r.n }));
+
+  const cx = one(
+    `SELECT SUM(CASE WHEN f.irstt_nm <> '' THEN 1 ELSE 0 END) inside, COUNT(*) all_n
+     FROM factory f WHERE ${where}`, main,
+  );
+  const complex = { inside: cx.inside || 0, total: cx.all_n || 0 };
+
+  const yearRows = all(
+    `SELECT SUBSTR(f.first_regist_de, 1, 4) y, COUNT(*) n FROM factory f
+     WHERE ${where} AND LENGTH(TRIM(f.first_regist_de)) >= 4
+     GROUP BY y ORDER BY y DESC LIMIT 16`, main,
+  );
+  const dated = yearRows.reduce((a, r) => a + r.n, 0);
+  // 등록일이 채워진 비율이 낮으면 분포가 오해를 부르므로 내보내지 않는다
+  const years = total > 0 && dated / total >= 0.5
+    ? yearRows.filter((r) => /^\d{4}$/.test(r.y)).map((r) => ({ year: r.y, count: r.n })).reverse()
+    : null;
+
+  const siblings = siblingCodes.map((s) => {
+    const cl = codeList(s.codes);
+    if (!cl.length) return { code: s.code, name: s.name, count: 0, current: !!s.current };
+    const n = one(`SELECT COUNT(*) n FROM factory f WHERE ${inCodes(cl)}`, cl).n;
+    return { code: s.code, name: s.name, count: n, current: !!s.current };
+  }).sort((a, b) => b.count - a.count);
+
+  return { total, totalRep, employee, region, complex, years, siblings, datedRatio: total ? dated / total : 0 };
+}
+
 // 업종코드별 공장 수 — UI에서 "이 코드에 N곳" 같은 안내에 쓴다
 function countByCode(code) {
   const d = open();
@@ -149,4 +229,4 @@ function countByCode(code) {
   return d.prepare('SELECT COUNT(DISTINCT manage_no) n FROM factory_induty WHERE code = ?').get(String(code).trim()).n;
 }
 
-module.exports = { isReady, stats, caps, search, countByCode, DB_PATH };
+module.exports = { isReady, stats, caps, search, feasibility, countByCode, DB_PATH };

@@ -1232,9 +1232,14 @@ async function loadFeasibility(code) {
 function renderFeasibility(code, d) {
   const node = NODES.get(code);
   const badge = densityBadge(d.total);
-  const convNote = (d.oldCodes.length > 1 || d.oldCodes[0] !== code)
-    ? `<div class="fe-conv">공장 등록자료는 10차 분류 기준이라 <b>${esc(d.oldCodes.join(', '))}</b>(10차 대표업종)로 조회${d.oldCodes.length > 1 ? '·합산' : ''}했습니다.${d.oldCodes.length > 1 ? ' 복수 코드 합산이라 실제와 차이가 있을 수 있습니다.' : ''}</div>`
-    : '';
+  const isLocal = d.source === 'local';
+  const convNote = isLocal
+    ? (d.queriedCodes && d.queriedCodes.length > 1
+      ? `<div class="fe-conv">등록자료에 11차·10차 코드가 섞여 있어 <b>${esc(d.queriedCodes.join(', '))}</b>를 함께 조회했습니다.</div>`
+      : '')
+    : ((d.oldCodes.length > 1 || d.oldCodes[0] !== code)
+      ? `<div class="fe-conv">공장 등록자료는 10차 분류 기준이라 <b>${esc(d.oldCodes.join(', '))}</b>(10차 대표업종)로 조회${d.oldCodes.length > 1 ? '·합산' : ''}했습니다.${d.oldCodes.length > 1 ? ' 복수 코드 합산이라 실제와 차이가 있을 수 있습니다.' : ''}</div>`
+      : '');
 
   // 머리말 고지
   let h = `<div class="fe-head">
@@ -1254,7 +1259,9 @@ function renderFeasibility(code, d) {
     <h3>공급·경쟁 밀집도</h3>
     <div class="fe-big"><span class="n">${d.total.toLocaleString()}</span> 개 <span class="u">등록공장</span>
       <span class="fe-badge ${badge.c}">${badge.t}</span></div>
-    <p class="fe-cap">이 코드를 <b>주업종(대표업종)으로 등록한</b> 공장 수입니다. 손님·수요가 아니라, <b>같은 걸 만드는 곳이 몇 곳인지</b>입니다. <b>부업종으로만 이 품목을 만드는 업체는 빠져 있어 실제 생산 업체는 더 많을 수 있습니다.</b> 경쟁 밀도의 사실 표기이며 좋음/나쁨 판정이 아닙니다(많음=판이 큼일 수도, 포화일 수도).</p>`;
+    <p class="fe-cap">${isLocal
+      ? `이 코드를 <b>주업종 또는 부업종으로 등록한</b> 공장 수입니다${typeof d.totalRep === 'number' ? ` (그중 주업종으로 등록한 곳은 <b>${d.totalRep.toLocaleString()}개</b>)` : ''}. 손님·수요가 아니라, <b>같은 걸 만드는 곳이 몇 곳인지</b>입니다. 경쟁 밀도의 사실 표기이며 좋음/나쁨 판정이 아닙니다(많음=판이 큼일 수도, 포화일 수도).`
+      : '이 코드를 <b>주업종(대표업종)으로 등록한</b> 공장 수입니다. 손님·수요가 아니라, <b>같은 걸 만드는 곳이 몇 곳인지</b>입니다. <b>부업종으로만 이 품목을 만드는 업체는 빠져 있어 실제 생산 업체는 더 많을 수 있습니다.</b> 경쟁 밀도의 사실 표기이며 좋음/나쁨 판정이 아닙니다(많음=판이 큼일 수도, 포화일 수도).'}</p>`;
 
   if (d.siblings && d.siblings.length > 1) {
     const sMax = Math.max(1, ...d.siblings.map((s) => s.count));
@@ -1272,29 +1279,59 @@ function renderFeasibility(code, d) {
   </div>`;
 
   // 규모·고용
-  const scaleTotal = d.scale.reduce((a, b) => a + b.count, 0) || 1;
   const empMax = Math.max(1, ...d.employee.map((e) => e.count));
+  const scaleTotal = d.scale ? (d.scale.reduce((a, b) => a + b.count, 0) || 1) : 0;
   h += `<div class="fe-sec">
-    <h3>사업 규모·고용 구조</h3>
-    <h4>공장규모 분포</h4>
+    <h3>${d.scale ? '사업 규모·고용 구조' : '고용 구조'}</h3>`;
+  if (d.scale) {
+    h += `<h4>공장규모 분포</h4>
     <div class="fe-stack">${d.scale.map((s) => {
       const w = (s.count / scaleTotal) * 100;
       return s.count > 0 ? `<div class="seg s-${s.label}" style="width:${w}%" title="${s.label} ${s.count}개">${w >= 12 ? s.label + ' ' + s.count : ''}</div>` : '';
     }).join('')}</div>
     <div class="fe-legend">${d.scale.map((s) => `<span><i class="s-${s.label}"></i>${s.label} ${s.count.toLocaleString()}개 (${((s.count / scaleTotal) * 100).toFixed(0)}%)</span>`).join('')}</div>
     <p class="fe-note">‘공장규모’는 산업단지공단 등록상 분류이며 중소기업기본법 매출기준과 정의가 다릅니다. 규모=수익성이 아닙니다.</p>
-    <h4 style="margin-top:14px">고용 규모 분포</h4>
-    ${d.employee.map((e) => barRow(e.label, e.count, empMax, { totalForPct: d.total })).join('')}
+    <h4 style="margin-top:14px">고용 규모 분포</h4>`;
+  }
+  h += `${d.employee.map((e) => barRow(e.label, e.count, empMax, { totalForPct: d.total })).join('')}
     <p class="fe-note">‘무고용·미기재’에는 미신고가 섞일 수 있습니다. 소수 대형공장이 평균을 왜곡하므로 평균 종업원 수는 제공하지 않습니다.</p>
   </div>`;
 
-  // 입지
+  // 입지 — 설립구분이 있으면 그대로, 없으면(자체 DB) 단지 입주 비율로 대신한다
   if (d.seollip && d.seollip.length) {
     const seolMax = Math.max(1, ...d.seollip.map((s) => s.count));
     h += `<div class="fe-sec">
       <h3>입지 유형 <span class="fe-sub">설립구분</span></h3>
       ${d.seollip.map((s) => barRow(s.label, s.count, seolMax, { totalForPct: d.total })).join('')}
       <p class="fe-note">‘창업’은 설립유형 라벨일 뿐 최근 창업 활발도가 아닙니다. 산업단지 비중이 높으면 입지 규제·분양 조건을 확인하세요.</p>
+    </div>`;
+  } else if (d.complex && d.complex.total > 0) {
+    const inside = d.complex.inside;
+    const outside = d.complex.total - inside;
+    const pctIn = Math.round((inside / d.complex.total) * 100);
+    const cMax = Math.max(1, inside, outside);
+    h += `<div class="fe-sec">
+      <h3>입지 유형 <span class="fe-sub">산업단지 입주 여부</span></h3>
+      ${barRow('산업단지·지식산업센터 내', inside, cMax, { totalForPct: d.complex.total })}
+      ${barRow('단지 외(개별입지)', outside, cMax, { totalForPct: d.complex.total })}
+      <p class="fe-note">단지명이 기재된 공장을 입주로 봤습니다. 단지 비중 ${pctIn}% — 높을수록 입지 규제·분양 조건을 먼저 확인해야 합니다. 설립구분(일반·창업 등)은 이 자료에 없어 제공하지 않습니다.</p>
+    </div>`;
+  }
+
+  // 등록 연도 — '그 해에 생긴 수'가 아니라 '그 해 등록 중 지금까지 남은 수'다
+  if (d.years && d.years.length > 2) {
+    const yMax = Math.max(1, ...d.years.map((y) => y.count));
+    h += `<div class="fe-sec">
+      <h3>최초등록 연도 <span class="fe-sub">현재 남아 있는 공장 기준</span></h3>
+      ${d.years.map((y) => barRow(y.year + '년', y.count, yMax, {})).join('')}
+      <p class="fe-note"><b>그 해에 몇 곳이 생겼는지가 아닙니다.</b> 그 해 등록한 공장 중 <b>지금까지 남아 있는 수</b>이므로, 오래된 연도가 적은 것은 폐업·이전 때문일 수 있습니다. 창업 활발도나 생존율로 읽지 마세요.</p>
+    </div>`;
+  }
+
+  // 자체 DB에 없는 항목을 분명히 알린다
+  if (d.unavailable && d.unavailable.length) {
+    h += `<div class="fe-sec">
+      <p class="fe-note">제공하지 않는 항목: <b>${d.unavailable.map(esc).join(' · ')}</b> — 공장등록 실시간 조회 자료에 이 항목이 없습니다.</p>
     </div>`;
   }
 

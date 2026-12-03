@@ -383,13 +383,46 @@ async function runLimited(tasks, limit) {
 }
 
 app.get('/api/feasibility', async (req, res) => {
+  const code = String(req.query.code || '').trim();
+  if (!codepage.hasCode(code)) return res.status(400).json({ ok: false, reason: 'bad_code', message: '유효한 산업분류코드가 아닙니다.' });
+
+  // 자체 수집 DB로 집계한다. 포털 경로는 코드 하나에 API를 40~70회 호출해 하루 한도에
+  // 금방 닿았지만, 로컬 쿼리는 제약이 없어 캐시도 필요하지 않다.
+  if (factorydb.isReady()) {
+    try {
+      // 등록자료에 11차·10차 코드가 섞여 있어 둘 다 넣는다(/api/company 와 같은 방식)
+      const codesFor = (c) => [...new Set([c, ...codepage.to10th(c)])].join(',');
+      const sibs = codepage.siblings(code).slice(0, 12)
+        .map((s) => ({ code: s.code, name: s.name, codes: codesFor(s.code), current: s.code === code }));
+      const f = factorydb.feasibility({ codes: codesFor(code), siblingCodes: sibs });
+      if (f) {
+        return res.json({
+          ok: true,
+          source: 'local',
+          code,
+          oldCodes: codepage.to10th(code),
+          queriedCodes: codesFor(code).split(','),
+          total: f.total,
+          totalRep: f.totalRep,
+          employee: f.employee,
+          region: f.region,
+          complex: f.complex,
+          years: f.years,
+          siblings: f.siblings,
+          // 실시간 API가 주지 않아 집계할 수 없는 섹션
+          unavailable: ['공장규모', '설립구분'],
+        });
+      }
+    } catch (e) {
+      console.error('factorydb 사업성 집계 실패 — 포털 경로로 대체:', e.message);
+    }
+  }
+
   if (!FACTORY_KEY) return res.status(503).json({ ok: false, reason: 'no_key' });
-  if (!CAPS.feasibility) {
+  if (!PORTAL_CAPS.feasibility) {
     return res.status(503).json({ ok: false, reason: 'dataset_reduced',
       message: `${REDUCED_MSG} 규모·종업원·지역 집계에 필요한 항목이 빠져 사업성 검토를 제공할 수 없습니다.` });
   }
-  const code = String(req.query.code || '').trim();
-  if (!codepage.hasCode(code)) return res.status(400).json({ ok: false, reason: 'bad_code', message: '유효한 산업분류코드가 아닙니다.' });
 
   const cached = feasibilityCache.get(code);
   if (cached && Date.now() - cached.ts < FEAS_TTL) return res.json(cached.data);
