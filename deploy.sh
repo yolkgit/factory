@@ -34,12 +34,15 @@ if ! docker compose ps --format '{{.Service}} {{.State}}' 2>/dev/null | grep -q 
   docker compose logs --tail=30 ksic-search 2>&1
   exit 1
 fi
-docker compose logs --tail=4 ksic-search 2>&1 | tail -4
-# 어느 자료로 도는지 — 자체 DB를 못 읽으면 에러 없이 포털로 넘어가므로 분명히 확인한다
-if docker compose logs ksic-search 2>&1 | grep -q '공장 검색: 자체 DB'; then
-  docker compose logs ksic-search 2>&1 | grep '공장 검색:' | tail -1
+# 지난 로그가 섞이면 이번 기동인지 알 수 없으므로 최근 것만 본다
+docker compose logs --since 3m --tail=4 ksic-search 2>&1 | tail -4
+# 어느 자료로 도는지 — 자체 DB를 못 읽으면 에러 없이 포털로 넘어가므로 분명히 확인한다.
+# 컨테이너가 재생성되지 않으면 이번 기동 로그가 없다. 그 경우는 아래 '검색 자료 상태'로 본다.
+recent=$(docker compose logs --since 3m ksic-search 2>&1 | grep '공장 검색:' | tail -1)
+if [ -n "$recent" ]; then
+  echo "$recent"
 else
-  echo "주의: 자체 DB를 쓰지 않고 있습니다. 위 로그의 '공장 검색:' 줄을 확인하세요."
+  echo "(이번에 재기동하지 않았습니다 — 아래 '검색 자료 상태'로 확인)"
 fi
 
 say "업종코드 기준 판별 (10차/11차)"

@@ -13,7 +13,10 @@ const path = require('path');
 const DB_PATH = process.env.FACTORY_DB_PATH || path.join(__dirname, 'data', 'factories.db');
 
 let db = null;
-let info = null; // { ready, total, codes } 또는 { ready:false, reason }
+let info = null;        // 열기 결과: { ready, total, codes } 또는 { ready:false, reason }
+let countCache = null;  // 건수는 수집으로 늘어나므로 짧게만 캐시한다
+let countAt = 0;
+const COUNT_TTL = 60 * 1000;
 
 function open() {
   if (info) return db;
@@ -41,7 +44,25 @@ function open() {
 }
 
 function isReady() { open(); return !!(info && info.ready); }
-function stats() { open(); return info; }
+
+// 건수를 기동 시점 값으로 굳히면, 수집으로 DB가 늘어난 뒤에도 서버가 낡은 수를 보고한다
+// (검색 자체는 열린 핸들로 실제 DB를 읽으므로 최신이다). 짧은 캐시를 두고 다시 센다.
+function stats() {
+  const d = open();
+  if (!d) return info;
+  const now = Date.now();
+  if (countCache && now - countAt < COUNT_TTL) return countCache;
+  try {
+    const total = d.prepare('SELECT COUNT(*) n FROM factory').get().n;
+    const codes = d.prepare('SELECT COUNT(DISTINCT code) n FROM factory_induty').get().n;
+    const updated = d.prepare('SELECT MAX(updated_at) v FROM factory').get().v || '';
+    countCache = { ready: true, total, codes, updated: String(updated).slice(0, 10) };
+    countAt = now;
+    return countCache;
+  } catch {
+    return info;   // 수집 중 잠금 등으로 실패하면 기동 시점 값으로 답한다
+  }
+}
 
 // 자체 DB로 가능한 검색. 원자재·공장규모는 실시간 API가 주지 않으므로 여전히 불가.
 function caps() {
