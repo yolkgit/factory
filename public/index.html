@@ -1569,6 +1569,8 @@ function renderFactories(data, opts) {
     const regs = [f.registGubun, f.registDe ? `등록 ${fmtDate(f.registDe)}` : '',
       f.firstRegistDe && f.firstRegistDe !== f.registDe ? `최초등록 ${fmtDate(f.firstRegistDe)}` : ''].filter(Boolean);
     if (regs.length) detailRows.push(['등록', esc(regs.join(' · '))]);
+    // 공장등록번호(= 팩토리온 공장관리번호). 회사명 검색(실시간 API)에서만 제공된다.
+    if (f.fctryManageNo) detailRows.push(['공장등록번호', `<code>${esc(f.fctryManageNo)}</code>`]);
     if (f.mgmtOrg) detailRows.push(['관리기관', esc(f.mgmtOrg)]);
     if (f.corpAdres && f.corpAdres !== f.adres) detailRows.push(['법인주소', esc(f.corpAdres)]);
 
