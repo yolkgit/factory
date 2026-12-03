@@ -14,7 +14,10 @@
     "check-factory-dataset": "node scripts/check-factory-dataset.js",
     "indexnow": "node scripts/indexnow.js",
     "build-data": "node scripts/build-data.js",
-    "collect-factories": "node scripts/collect-factories.js"
+    "collect-factories": "node scripts/collect-factories.js",
+    "fetch-file-companies": "node scripts/fetch-file-companies.js",
+    "suggest-keywords": "node scripts/suggest-keywords.js",
+    "check-induty-codes": "node scripts/check-induty-codes.js"
   },
   "engines": {
     "node": ">=22"
