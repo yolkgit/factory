@@ -13,8 +13,11 @@ log() { echo "[$(ts)] $1" | tee -a "$LOG"; }
 log "=== 자동 업데이트 시작 ==="
 
 # 1) 기존 데이터 백업
+#    자체 수집 공장 DB(factories.db)는 제외한다 — 수십 MB라 복사가 낭비이고,
+#    산업분류 크롤이 실패해도 되돌릴 대상이 아니다(서로 무관한 자료).
 rm -rf data.bak
-cp -r data data.bak
+mkdir -p data.bak
+find data -maxdepth 1 -type f ! -name 'factories.db*' -exec cp {} data.bak/ \;
 cp public/ksic-data.json public/ksic-data.json.bak
 
 # 2) node 컨테이너에서 크롤 + 빌드 (파일 소유권을 호스트 사용자로 유지)
@@ -27,6 +30,17 @@ docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
   node scripts/check-factory-dataset.js >> "$LOG" 2>&1 \
   || log "공장 데이터셋 확인 실패(기존 설정 유지)"
 
+# 공장 자체 DB 갱신(업종코드 검색의 근거). 등록된 키워드를 처음부터 다시 받아
+# 새 공장·폐업·업종코드 변경을 반영한다. 기존 레코드는 덮어쓰기로 갱신되므로
+# 한도에 닿아 중간에 멈춰도 공백이 생기지 않고, 실패해도 기존 DB로 서비스가 계속된다.
+log "공장 DB 갱신 시작"
+docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+  -e FACTORY_API_KEY="${FACTORY_API_KEY:-}" \
+  -v "$PWD":/app -w /app node:22-alpine \
+  node scripts/collect-factories.js --restart --limit 900 >> "$LOG" 2>&1 \
+  && log "공장 DB 갱신 완료" \
+  || log "공장 DB 갱신 실패 또는 한도 도달(기존 DB 유지 — 다음 실행에서 이어받음)"
+
 if docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
      -v "$PWD":/app -w /app node:22-alpine \
      sh -c "npm ci --no-audit --no-fund --loglevel=error && npm run crawl && npm run build-all" \
@@ -38,14 +52,16 @@ if docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
     log "=== 업데이트 완료 ==="
   else
     log "컨테이너 재기동 실패 → 데이터 백업 복원"
-    rm -rf data; mv data.bak data
+    cp -f data.bak/* data/ 2>/dev/null || log "백업 복원 중 일부 실패"
+    rm -rf data.bak
     mv public/ksic-data.json.bak public/ksic-data.json
     docker compose up -d --build >> "$LOG" 2>&1 || true
     exit 1
   fi
 else
   log "크롤/빌드/검증 실패 → 데이터 백업 복원(서비스 영향 없음)"
-  rm -rf data; mv data.bak data
+  cp -f data.bak/* data/ 2>/dev/null || log "백업 복원 중 일부 실패"
+  rm -rf data.bak
   mv public/ksic-data.json.bak public/ksic-data.json
   exit 1
 fi

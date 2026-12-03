@@ -12,6 +12,8 @@
 //   node scripts/collect-factories.js --status    진행 상황만 출력
 //   node scripts/collect-factories.js --limit 500 오늘 쓸 호출 수 지정(기본 950)
 //   node scripts/collect-factories.js --add 공업사 --add 산업   수집 키워드 추가
+//   node scripts/collect-factories.js --restart   등록된 키워드를 처음부터 다시 받는다
+//                                                 (정기 갱신 — 새 공장·폐업·업종코드 변경 반영)
 //
 // 일일 트래픽 한도(개발계정 기본 1000회)를 넘기면 그날 남은 호출이 모두 실패하므로
 // 호출 수를 날짜별로 DB에 기록하고 한도 전에 멈춘다.
@@ -20,7 +22,8 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
 const ROOT = path.join(__dirname, '..');
-const DB_PATH = path.join(ROOT, 'data', 'factories.db');
+// 다른 스크립트·서버와 같은 변수를 쓴다(시험용 DB로 돌릴 때 필요)
+const DB_PATH = process.env.FACTORY_DB_PATH || path.join(ROOT, 'data', 'factories.db');
 const BASE = 'https://apis.data.go.kr/B550624/fctryRegistInfo/getFctryPrdctnService_v2';
 
 // 법인 표기는 상호에 거의 반드시 들어가므로 이 몇 개로 대부분이 걸린다.
@@ -45,6 +48,8 @@ function loadEnv() {
 function openDb() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
+  // 서버가 같은 DB를 읽고 있으므로 잠금이 겹친다. 즉시 실패하지 말고 기다린다.
+  db.exec('PRAGMA busy_timeout = 15000');
   // journal 모드는 기본(DELETE)을 쓴다. WAL 로 두면 -wal/-shm 이 남고,
   // 서버가 이 DB를 읽기전용으로 열 때 -shm 을 만들 수 없어 실패한다.
   // 이미 WAL 로 바뀐 DB는 되돌린다 — 서버가 열고 있으면 막히므로 실패해도 넘어간다.
@@ -234,6 +239,13 @@ async function main() {
   for (const k of [...SEED, ...adds]) ins.run(k, new Date().toISOString());
   if (adds.length) console.log(`키워드 추가: ${adds.join(', ')}`);
 
+  if (argv.includes('--restart')) {
+    // 정기 갱신: 받은 자리 표시를 지워 처음부터 다시 받는다.
+    // 기존 레코드는 지우지 않는다 — 덮어쓰기(upsert)로 갱신되고, 중간에 멈춰도 공백이 생기지 않는다.
+    const n = db.prepare('UPDATE collect_keyword SET next_page = 1, done = 0, total = NULL, finished_at = NULL').run().changes;
+    console.log(`키워드 ${n}개를 처음부터 다시 받도록 되돌렸습니다.`);
+  }
+
   if (argv.includes('--status')) { printStatus(db); db.close(); return; }
 
   const key = process.env.FACTORY_API_KEY || '';
@@ -277,7 +289,16 @@ async function main() {
         total = res.total;
         db.prepare('UPDATE collect_keyword SET total = ? WHERE keyword = ?').run(total, kw.keyword);
       }
-      savedTotal += save(res.items);
+      // 페이지 단위로 묶는다. 레코드마다 암묵적 트랜잭션을 쓰면 잠금을 수십만 번 잡아
+      // 같은 DB를 읽는 서버 검색이 계속 대기하게 되고, 적재 자체도 느려진다.
+      db.exec('BEGIN');
+      try {
+        savedTotal += save(res.items);
+        db.exec('COMMIT');
+      } catch (e) {
+        try { db.exec('ROLLBACK'); } catch {}
+        console.error(`\n${kw.keyword} p${page} 적재 실패(건너뜀): ${e.message.slice(0, 120)}`);
+      }
       const pages = total ? Math.ceil(total / rows) : page;
       process.stdout.write(`\r${kw.keyword}  ${page}/${pages}  (받음 ${res.items.length}, 이번 실행 적재 ${savedTotal.toLocaleString()}, 호출 ${used})   `);
 

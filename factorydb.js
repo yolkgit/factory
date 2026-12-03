@@ -30,6 +30,8 @@ function open() {
       // WAL 모드 DB는 -shm 이 없으면 읽기전용 열기가 실패한다. 쓰기 가능하게 한 번 더 시도.
       d = new DatabaseSync(DB_PATH);
     }
+    // 수집 스크립트가 쓰는 동안 잠금이 겹친다. 즉시 실패하지 말고 기다린다.
+    try { d.exec('PRAGMA busy_timeout = 5000'); } catch {}
     const total = d.prepare('SELECT COUNT(*) n FROM factory').get().n;
     if (!total) { d.close(); info = { ready: false, reason: 'empty' }; return null; }
     const codes = d.prepare('SELECT COUNT(DISTINCT code) n FROM factory_induty').get().n;
