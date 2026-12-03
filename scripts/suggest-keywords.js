@@ -53,9 +53,13 @@ function main() {
   const listed = db.prepare('SELECT DISTINCT cmpny_nm FROM file_company').all().map((r) => r.cmpny_nm);
   const missing = listed.filter((n) => !got.has(normName(n)));
 
+  const both = listed.length - missing.length;
   console.log(`수집한 상호        ${got.size.toLocaleString()}개`);
   console.log(`명단의 상호        ${listed.length.toLocaleString()}개`);
-  console.log(`명단에만 있는 상호 ${missing.length.toLocaleString()}개 (${(missing.length / Math.max(1, listed.length) * 100).toFixed(1)}%)`);
+  console.log(`  양쪽 모두        ${both.toLocaleString()}개`);
+  console.log(`  수집분에만       ${(got.size - both).toLocaleString()}개  (명단 이후 신규 등록)`);
+  console.log(`  명단에만         ${missing.length.toLocaleString()}개  (아직 못 받은 업체 + 그간 폐업한 업체)`);
+  console.log('명단은 과거 스냅샷이므로 "명단에만" 전부를 받을 수 있는 것은 아닙니다.');
   if (!missing.length) { console.log('\n빠진 업체가 없습니다.'); db.close(); return; }
 
   // 토큰 → 그 토큰을 포함한 미수집 상호들의 인덱스
@@ -97,10 +101,29 @@ function main() {
   console.log(`\n이 ${picked.length}개로 빠진 업체의 ${(total / missing.length * 100).toFixed(1)}% 를 덮습니다.`);
   console.log(`남는 ${rest.length.toLocaleString()}개 예시: ${rest.slice(0, 10).join(', ')}`);
 
-  if (picked.length) {
-    console.log('\n바로 쓸 수 있는 명령 (키워드 등록 + 수집):');
-    console.log(`node scripts/collect-factories.js ${picked.map((p) => `--add '${p.kw}'`).join(' ')}`);
+  if (!picked.length) { db.close(); return; }
+
+  if (argv.includes('--apply')) {
+    // 긴 --add 목록을 손으로 옮기면 공백이 끼어 엉뚱한 키워드가 등록된다. 직접 넣는다.
+    db.close();
+    const w = new DatabaseSync(DB_PATH);
+    w.exec(`CREATE TABLE IF NOT EXISTS collect_keyword (
+      keyword TEXT PRIMARY KEY, total INTEGER, next_page INTEGER NOT NULL DEFAULT 1,
+      done INTEGER NOT NULL DEFAULT 0, added_at TEXT, finished_at TEXT)`);
+    const ins = w.prepare('INSERT OR IGNORE INTO collect_keyword(keyword, added_at) VALUES(?, ?)');
+    const now = new Date().toISOString();
+    let added = 0;
+    for (const p of picked) added += ins.run(p.kw, now).changes;
+    const pending = w.prepare('SELECT COUNT(*) n FROM collect_keyword WHERE done = 0').get().n;
+    w.close();
+    console.log(`\n키워드 ${added}개를 등록했습니다(이미 있던 것 ${picked.length - added}개 제외).`);
+    console.log(`수집 대기 ${pending}개 — 이제 수집하세요:\n  node scripts/collect-factories.js`);
+    return;
   }
+
+  console.log('\n이 키워드로 수집하려면 (손으로 옮기지 말고 그대로 실행):');
+  console.log('  node scripts/suggest-keywords.js --apply');
+  console.log('  node scripts/collect-factories.js');
   db.close();
 }
 
