@@ -201,16 +201,26 @@ function feasibility({ codes, siblingCodes = [] }) {
   );
   const complex = { inside: cx.inside || 0, total: cx.all_n || 0 };
 
+  // 연도는 자르지 않고 전부 받는다. LIMIT 을 걸면 오래된 해가 화면에서 사라져
+  // '그때부터 생겼다'는 오독을 부르고, 아래 dated 비율도 함께 틀어진다.
   const yearRows = all(
     `SELECT SUBSTR(f.first_regist_de, 1, 4) y, COUNT(*) n FROM factory f
      WHERE ${where} AND LENGTH(TRIM(f.first_regist_de)) >= 4
-     GROUP BY y ORDER BY y DESC LIMIT 16`, main,
-  );
+     GROUP BY y ORDER BY y`, main,
+  ).filter((r) => /^(19|20)\d{2}$/.test(r.y));
   const dated = yearRows.reduce((a, r) => a + r.n, 0);
   // 등록일이 채워진 비율이 낮으면 분포가 오해를 부르므로 내보내지 않는다
-  const years = total > 0 && dated / total >= 0.5
-    ? yearRows.filter((r) => /^\d{4}$/.test(r.y)).map((r) => ({ year: r.y, count: r.n })).reverse()
-    : null;
+  let years = null;
+  if (total > 0 && dated / total >= 0.5 && yearRows.length) {
+    // 최근 RECENT 년은 해마다 보여주고, 그보다 오래된 등록은 한 줄로 묶는다.
+    // 묶더라도 건수는 빠지지 않으므로 '그 전에는 없었다'로 읽히지 않는다.
+    const RECENT = 15;
+    const cut = Number(yearRows[yearRows.length - 1].y) - RECENT + 1;
+    const oldN = yearRows.filter((r) => Number(r.y) < cut).reduce((a, r) => a + r.n, 0);
+    years = yearRows.filter((r) => Number(r.y) >= cut)
+      .map((r) => ({ year: r.y, label: `${r.y}년`, count: r.n }));
+    if (oldN > 0) years.unshift({ year: String(cut - 1), label: `${cut}년 이전`, count: oldN, grouped: true });
+  }
 
   const siblings = siblingCodes.map((s) => {
     const cl = codeList(s.codes);
