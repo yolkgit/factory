@@ -409,6 +409,8 @@ app.get('/api/feasibility', async (req, res) => {
           complex: f.complex,
           years: f.years,
           siblings: f.siblings,
+          // 화면 하단 출처에 쓴다 — 자체 DB는 포털 파일데이터와 기준일이 다르다
+          updated: (factorydb.stats() || {}).updated || '',
           // 실시간 API가 주지 않아 집계할 수 없는 섹션
           unavailable: ['공장규모', '설립구분'],
         });

@@ -41,6 +41,13 @@ docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
   && log "공장 DB 갱신 완료" \
   || log "공장 DB 갱신 실패 또는 한도 도달(기존 DB 유지 — 다음 실행에서 이어받음)"
 
+# 시도값 안전망. 수집 쪽에서 이미 거르므로 보통 '고칠 것 없음'으로 끝난다.
+docker run --rm -u "$UID_GID" -e HOME=/tmp \
+  -v "$PWD":/app -w /app node:22-alpine \
+  node scripts/fix-sido.js >> "$LOG" 2>&1 \
+  && log "시도값 정리 완료" \
+  || log "시도값 정리 실패(무시하고 진행)"
+
 if docker run --rm -u "$UID_GID" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
      -v "$PWD":/app -w /app node:22-alpine \
      sh -c "npm ci --no-audit --no-fund --loglevel=error && npm run crawl && npm run build-all" \

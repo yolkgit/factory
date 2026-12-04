@@ -157,6 +157,16 @@ async function fetchPage(key, keyword, pageNo, rows) {
 }
 
 // 업종코드는 "20499, 21301, 29192" 같은 쉼표 목록으로 온다
+// 주소 첫 토큰을 시도로 쓰되, 시도명 꼴이 아니면 버린다. 시도 없이 도로명으로
+// 시작하는 주소가 섞여 있어 '분성로569번길' 같은 값이 지역 분포에 올라왔다.
+// 개칭 전 표기는 현행 표기로 맞춘다(확실한 것만 — 모르는 통폐합은 손대지 않는다).
+const SIDO_RENAME = new Map([['강원도', '강원특별자치도'], ['전라북도', '전북특별자치도']]);
+function sidoOf(adres) {
+  const t = String(adres || '').trim().split(/\s+/)[0] || '';
+  if (!/^[가-힣]{2,10}(도|시)$/.test(t)) return '';
+  return SIDO_RENAME.get(t) || t;
+}
+
 function splitCodes(v) {
   return String(v || '').split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^\d{3,5}$/.test(s));
 }
@@ -190,7 +200,7 @@ function makeUpsert(db) {
       const rep = String(it.rprsntvIndutyCode || '').trim();
       up.run(no, it.cmpnyNm, it.rprsntvNm || '', it.indutyNm || '', it.indutyCodes || '', rep,
         it.mainProductCn || '', it.irsttNm || '', adres,
-        adres.trim().split(/\s+/)[0] || '', it.cmpnyTelno || '', it.cmpnyFxnum || '',
+        sidoOf(adres), it.cmpnyTelno || '', it.cmpnyFxnum || '',
         it.allEmplyCo || '', it.frstFctryRegistDe || '', it.cvplChrgOrgnztNm || '',
         it.hmpadr || '', now);
       const codes = new Set([...splitCodes(it.indutyCodes), ...splitCodes(rep)]);
