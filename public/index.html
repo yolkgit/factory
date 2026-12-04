@@ -1272,6 +1272,8 @@ function renderFeasibility(code, d) {
   const regionMax = Math.max(1, ...d.region.map((r) => r.count));
   const top3 = d.region.slice(0, 3).reduce((a, b) => a + b.count, 0);
   const activeRegions = d.region.filter((r) => r.count > 0).length;
+  // 시도를 읽지 못한 공장은 막대에 없다. 말없이 빠지면 비율 합이 안 맞아 보인다.
+  const regionUnknown = Math.max(0, d.total - d.region.reduce((a, r) => a + r.count, 0));
   const concPct = d.total > 0 ? Math.round((top3 / d.total) * 100) : 0;
 
   h += `<div class="fe-sec">
@@ -1293,7 +1295,7 @@ function renderFeasibility(code, d) {
   // 지역
   h += `<div class="fe-sec">
     <h3>지역 분포 <span class="fe-sub">등록공장 소재지</span></h3>
-    <p class="fe-cap">상위 3개 지역이 전체의 <b>${concPct}%</b>. 공장이 1곳 이상인 지역 ${activeRegions}곳. ‘그 지역 수요’가 아니라 <b>그 지역에 등록된 공장 수(공급 밀집)</b>이며 인구·산업규모는 보정하지 않았습니다.</p>
+    <p class="fe-cap">상위 3개 지역이 전체의 <b>${concPct}%</b>. 공장이 1곳 이상인 지역 ${activeRegions}곳. ‘그 지역 수요’가 아니라 <b>그 지역에 등록된 공장 수(공급 밀집)</b>이며 인구·산업규모는 보정하지 않았습니다.${regionUnknown > 0 ? ` 주소에서 시도를 읽지 못한 ${regionUnknown.toLocaleString()}곳은 아래에 없어 비율 합이 100%가 되지 않습니다.` : ''}</p>
     ${d.region.filter((r) => r.count > 0).map((r) => barRow(r.label, r.count, regionMax, { totalForPct: d.total })).join('')}
   </div>`;
 
