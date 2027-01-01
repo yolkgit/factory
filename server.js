@@ -59,10 +59,11 @@ app.use(compression());
 
 // 애드센스 심사 기간 동안 템플릿형 상세 페이지를 구글 검색에서만 뺀다.
 // "googlebot:" 접두어가 붙은 X-Robots-Tag 는 구글만 따르므로 네이버(Yeti) 색인·유입은 그대로 유지된다.
-// GOOGLE_NOINDEX_DETAIL=upjong,code,job,keco 처럼 쉼표로 지정. 비우면(빈 문자열) 끈다. 기본값: upjong
+// GOOGLE_NOINDEX_DETAIL=upjong,code,job,keco 처럼 쉼표로 지정. 비우면(빈 문자열) 끈다. 기본값: 네 종류 전부
+// (2027-01: 구글 3개월 클릭 3회 — 상세 약 6,000개가 같은 틀이라 사이트 전체 평가를 깎는다고 보고 전부 뺀다)
 // 승인 후 되돌리기: .env 에 GOOGLE_NOINDEX_DETAIL= (빈 값) 넣고 docker compose up -d --build
 const GOOGLE_NOINDEX_DETAIL = new Set(
-  (process.env.GOOGLE_NOINDEX_DETAIL ?? 'upjong').split(',').map((s) => s.trim()).filter(Boolean)
+  (process.env.GOOGLE_NOINDEX_DETAIL ?? 'upjong,code,job,keco').split(',').map((s) => s.trim()).filter(Boolean)
 );
 app.use((req, res, next) => {
   const m = /^\/(upjong|code|job|keco)\/[^/]+\/?$/.exec(req.path);
@@ -518,39 +519,38 @@ app.get('/robots.txt', (req, res) => {
   );
 });
 
-// sitemap.xml — 홈 + 전체 산업분류코드 페이지
-app.get('/sitemap.xml', (req, res) => {
-  const base = siteUrl(req);
+// sitemap.xml — 홈 + 전체 상세 페이지 (네이버 서치어드바이저용, 그대로 유지)
+// sitemap-google.xml — 구글에서 noindex 한 상세 페이지를 뺀 목록 (구글 서치콘솔에는 이것만 제출)
+//   구글은 사이트맵에 noindex 페이지가 있으면 "제출된 URL에 noindex" 경고를 띄우고,
+//   색인할 가치가 있는 페이지가 무엇인지 신호가 흐려진다.
+function buildSitemap(base, skip) {
   const today = new Date().toISOString().slice(0, 10);
+  const url = (loc, freq, pri) =>
+    `  <url><loc>${base}${loc}</loc><lastmod>${today}</lastmod><changefreq>${freq}</changefreq><priority>${pri}</priority></url>\n`;
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
-  xml += `  <url><loc>${base}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n`;
-  // 국세청 업종코드
-  xml += `  <url><loc>${base}/upjong</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of upjongpage.CODES_ALL()) {
-    xml += `  <url><loc>${base}/upjong/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
-  }
-  for (const p of ['about', 'privacy', 'terms']) {
-    xml += `  <url><loc>${base}/${p}</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>\n`;
-  }
-  // 전 페이지를 제출한다. 한때 본문 길이 600자 기준으로 걸러봤으나 근거가 없었다 —
+  xml += url('/', 'weekly', '1.0');
+  // 전 페이지를 제출한다(네이버용). 한때 본문 길이 600자 기준으로 걸러봤으나 근거가 없었다 —
   // 구글이 실제로 색인한 페이지를 확인해보니 /job/2711은 200자, /job/8413은 221자였다.
-  // 즉 "얇아서 색인이 안 된다"는 가정이 틀렸고, 그 기준으로 거르면 이미 색인된 페이지를
-  // 사이트맵에서 빼버리게 된다(표본 6개 중 5개가 그랬다). 색인 안 되는 원인은 다른 데 있다.
-  for (const code of codepage.CODES_ALL()) {
-    xml += `  <url><loc>${base}/code/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
+  const groups = [
+    ['upjong', upjongpage.CODES_ALL(), true],
+    ['code', codepage.CODES_ALL(), false],
+    ['job', jobpage.CODES_ALL(), true],
+    ['keco', kecopage.CODES_ALL(), true],
+  ];
+  for (const [kind, codes, hasIndex] of groups) {
+    if (hasIndex) xml += url(`/${kind}`, 'weekly', '0.9');
+    if (skip.has(kind)) continue;
+    for (const code of codes) xml += url(`/${kind}/${code}`, 'monthly', '0.7');
   }
-  // 직업분류(KSCO)
-  xml += `  <url><loc>${base}/job</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of jobpage.CODES_ALL()) {
-    xml += `  <url><loc>${base}/job/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
-  }
-  // 고용직업분류(KECO)
-  xml += `  <url><loc>${base}/keco</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>\n`;
-  for (const code of kecopage.CODES_ALL()) {
-    xml += `  <url><loc>${base}/keco/${code}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>\n`;
-  }
+  for (const p of ['about', 'privacy', 'terms']) xml += url(`/${p}`, 'yearly', '0.3');
   xml += `</urlset>\n`;
-  res.type('application/xml').send(xml);
+  return xml;
+}
+app.get('/sitemap.xml', (req, res) => {
+  res.type('application/xml').send(buildSitemap(siteUrl(req), new Set()));
+});
+app.get('/sitemap-google.xml', (req, res) => {
+  res.type('application/xml').send(buildSitemap(siteUrl(req), GOOGLE_NOINDEX_DETAIL));
 });
 
 // 국세청 업종코드(6자리) 전용 페이지 — "업종코드" 검색 의도(세금·경비율)에 직접 대응
