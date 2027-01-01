@@ -529,6 +529,8 @@ function buildSitemap(base, skip) {
     `  <url><loc>${base}${loc}</loc><lastmod>${today}</lastmod><changefreq>${freq}</changefreq><priority>${pri}</priority></url>\n`;
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
   xml += url('/', 'weekly', '1.0');
+  xml += url('/guide', 'weekly', '0.9');
+  for (const g of require('./guides').SLUGS()) xml += url(`/guide/${g}`, 'monthly', '0.9');
   // 전 페이지를 제출한다(네이버용). 한때 본문 길이 600자 기준으로 걸러봤으나 근거가 없었다 —
   // 구글이 실제로 색인한 페이지를 확인해보니 /job/2711은 200자, /job/8413은 221자였다.
   const groups = [
@@ -564,6 +566,14 @@ app.get('/upjong/:code', (req, res) => {
 
 // 사이트 소개·개인정보처리방침·이용약관 (광고 심사 필수 페이지)
 const sitepages = require('./sitepages'); // 주입은 wire.js에서 이미 끝났다
+// 데이터 해설(/guide) — 구글에 색인시키는 고유 집계 페이지
+const guides = require('./guides');
+app.get('/guide', (req, res) => res.type('html').send(guides.renderIndex(siteUrl(req))));
+app.get('/guide/:slug', (req, res) => {
+  const html = guides.renderGuide(String(req.params.slug || ''), siteUrl(req));
+  if (!html) return res.status(404).type('html').send('<p>없는 페이지입니다. <a href="/guide">해설 목록</a></p>');
+  res.type('html').send(html);
+});
 app.get('/about', (req, res) => res.type('html').send(sitepages.renderAbout(siteUrl(req))));
 app.get('/privacy', (req, res) => res.type('html').send(sitepages.renderPrivacy(siteUrl(req))));
 app.get('/terms', (req, res) => res.type('html').send(sitepages.renderTerms(siteUrl(req))));

@@ -490,6 +490,7 @@ const NAV_ITEMS = [
   { key: 'upjong', href: '/upjong', label: '업종코드·경비율', icon: '💰' },
   { key: 'job', href: '/job', label: '표준직업분류', icon: '👔' },
   { key: 'keco', href: '/keco', label: '고용직업분류', icon: '🧭' },
+  { key: 'guide', href: '/guide', label: '데이터 해설', icon: '📈' },
   { key: 'factory', href: '/?tab=factory', label: '기업·공장 조회', icon: '🏭' },
   { key: 'feasibility', href: '/?tab=feasibility', label: '사업성 검토', icon: '📊' },
 ];

@@ -21,6 +21,7 @@ function wireAll() {
   upjongpage.setHeader(codepage.headerNavHtml, codepage.HEADER_CSS);
 
   require('./sitepages').setHeader(codepage.headerNavHtml, codepage.HEADER_CSS);
+  require('./guides').setHeader(codepage.headerNavHtml, codepage.HEADER_CSS);
 
   return { codepage, jobpage, kecopage, upjongpage };
 }
